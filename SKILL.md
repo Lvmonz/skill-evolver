@@ -85,7 +85,7 @@ python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimod
 
 2. **内环 · `Ephemeral Blind Judge Subagents`（零记忆双盲品质对抗与跨家族联合鉴伪）**：
    - 扩筛期运行 `multi-blind-rank` 匿名淘汰并输出异构组队建议；决胜期运行 `blind-judge`（支持 `--judge-cli codex|agy|cross`：单家族正反双序或 `Codex × Antigravity` 四考场跨家族交叉盲评，彻底消除同源模型自评偏袒）。
-   - 有多份同类原作时，可按[语料库双盲找假协议](./references/codex-dual-subagent-prompts.md#corpus-odd-one-out-turing-arena)做 `K 真 + 1 创` 诊断（同样推荐启用 `agy` 或 `cross` 跨家族评委）。分别查剪辑网格、因果套路与声音。工作流层面的漏判不能替代全片盲评或触发 Phase 4 放行。
+   - 有多份同类原作时，可按[语料库双盲找假协议](./references/codex-dual-subagent-prompts.md#corpus-odd-one-out-turing-arena)做 `K 真 + 1 创` 诊断。**同源直写与分布对称铁律**：新创生成器必须与原片/原作逆向提取器共用完全一致的最终 Schema 直写渲染层（严禁用多字段分拍拼接器拼装文本，避免残留连续标点或字数随帧长线性膨胀指纹），并在编译前校验全片观察密度恒定（视觉字数片内标准差与时长去耦合）、首帧对母板最长连续重合受控及原声底声/角色发声自然覆盖率。工作流层面的漏判不能替代全片盲评或触发 Phase 4 放行。
 
 3. **外环 · `Persistent Meta-Skill Subagent`（每轮在本任务 Worktree 分支内复盘热进化并即时生效）**：
    - **每轮 `G_k` 盲评结束后必跑**：
