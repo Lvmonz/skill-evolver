@@ -1,6 +1,6 @@
 ---
 name: aigc-reverse-forge
-description: 通用多模态 AIGC（视频 / 音频 / 音乐）从 0 到 1 工业级生成生产线逆向、全目录可用模型广谱扩筛与异构协同收敛、基于 Codex CLI (gpt-6.3-astra Persistent Mode) 的「每次使用先从 GitHub 拉新本地 main → 独立分支 Worktree 内环对抗 & 外环 Meta-Skill 自进化 → 完工向 GitHub 提 PR（三重 Hook 禁止一切 Agent 合入 main）」双环 RSI 工作流及 RunningHub 画布自动导出 Master Skill（v4.3）。
+description: 通用多模态 AIGC（视频 / 音频 / 音乐）从 0 到 1 工业级生成生产线逆向、全目录可用模型广谱扩筛与异构协同收敛、基于 Codex CLI (gpt-6.3-astra Persistent Mode) × Antigravity CLI (agy) 异构双引擎创作与跨家族双盲评审的「每次使用先从 GitHub 拉新本地 main → 独立分支 Worktree 内环对抗 & 外环 Meta-Skill 自进化 → 完工向 GitHub 提 PR（三重 Hook 禁止一切 Agent 合入 main）」双环 RSI 工作流及 RunningHub 画布自动导出 Master Skill（v4.3）。
 ---
 
 # AIGC Multi-Modal Reverse Forge v4.3（纯内生 0→1 生产线逆向 × GitHub 云端同步分支自进化 × Human-Only Merge Hook）
@@ -32,14 +32,14 @@ description: 通用多模态 AIGC（视频 / 音频 / 音乐）从 0 到 1 工�
           ↓
 [Phase 2: 原作只读物理/声学探针取证（提取可迁移导演/制作人配方，0 素材切片进入生成流）]
           ↓
-[Phase 3: Codex 6.3 Persistent Mode 三代理双环对抗与分支内热进化闭环]
+[Phase 3: Codex 6.3 × Antigravity CLI (agy) 异构双引擎三代理双环对抗与分支内热进化闭环]
    ├─ 【内环 · 全模型广筛 → RSI 缩小包围圈 → 纯内生异构协同与单点深挖】
-   │    ├─ 持久态创作代理 (Persistent Creator: creator-step / codex exec resume)
-   │    │    ├─ G0 全量扩筛：扫描 rhTV 全部可用模型家族按优先级入池 → 统一通用物理基因组广谱实测
-   │    │    ├─ G1 减半收敛与异构协作：过 pre-veto 硬淘汰 + 多候选盲评砍半 → 组建 0→1 异构多模型 DAG
-   │    │    └─ G2..G_win 冠军深挖：锁定唯一冠军拓扑 → 模型专属方言 + 原生旋钮精调 + 短板节点定点重跑
-   │    └─ 零记忆双盲评委 (Ephemeral Swap-Debiased Judges: Order 1 & Order 2 独立只读临时沙箱)
-   │         └─ 同流派商业品质盲评（只考谁更像真人大师出品 vs 谁有 AI 破绽，不考像素/旋律重合度）
+   │    ├─ 持久态创作代理 (Persistent Creator: creator-step --creator-cli codex|agy|auto)
+   │    │    ├─ Codex CLI (gpt-6.3-astra): 原生音视频理解 + rhTV 画布编排与模型赛马主控
+   │    │    ├─ Antigravity CLI (agy: claude-opus-5-5-high / gemini-4-hydrogen-xhigh): 当 Codex 文案/剧作/Workflow 编排出现套路化或连续被识破时接管创作，消除同源文风指纹
+   │    │    ├─ G0 全量扩筛 → G1 过 pre-veto 硬淘汰 + 盲评砍半组建 0→1 异构 DAG → G2..G_win 冠军专属方言与旋钮深挖
+   │    └─ 零记忆双盲评委 (Ephemeral Swap-Debiased Judges: --judge-cli codex|agy|cross 独立只读临时沙箱)
+   │         └─ 同流派商业品质盲评 & 跨家族联合鉴伪（支持 Codex × Antigravity 四考场正反序交叉盲评，破除单模型自评盲区）
    │
    └─ 【外环 · 本任务 Worktree 分支内 Meta-Skill 复盘与即时热进化】(每轮 G_k 结束后必跑)
         └─ 持久态元复盘代理 (Persistent Meta-Skill Subagent: meta-skill-evolve / codex exec resume)
@@ -74,17 +74,18 @@ python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimod
 - **音频**：测算积分响度 `LUFS`、`Crest Factor`、`P95-P15` 动态跨度、空间反射尾音与呼吸韵律；
 - **音乐**：测算 `BPM`、调式色彩、多幕配器加减法 `dB` 能量阶梯与高频模拟滚降斜率（分轨工具仅限本地只读测量规律，任何分轨文件严禁上传）。
 
-### Phase 3：Codex Persistent Mode 三代理双环对抗与分支热进化
-严格遵守 [Codex Persistent 三代理协议](./references/codex-dual-subagent-prompts.md)：
+### Phase 3：Codex × Antigravity (`agy`) 异构三代理双环对抗与分支热进化
+严格遵守 [Codex × Antigravity Persistent 三代理协议](./references/codex-dual-subagent-prompts.md)：
 
-1. **内环 · `Creator Persistent Agent`（全模型广筛 → RSI 收敛与异构协作 → 单点打穿）**：
+1. **内环 · `Creator Persistent Agent`（异构 CLI 自适应路由 + 全模型广筛 → RSI 收敛 → 单点打穿）**：
+   - **异构 CLI 创作切换（`--creator-cli codex|agy|auto`）**：默认由 `Codex CLI` 执行多模态拆解与 `rhTV` MCP 调度；当 `Codex` 在文字剧作、提示词自然度或合成 Workflow 编排上暴露同构套路（如伏笔过度工程化、虚词频率漂移或盲测连续被识破）时，`--creator-cli auto`（或 `--creator-cli agy --creator-agy-model claude-opus-5-5-high`）自动启用 `Antigravity CLI` 持久态创作（`agy --resume`），消除单一模型生成指纹。
    - **`G0` 全可用模型扩筛**：分页拉全 `mcp__rhTV__canvas_model_search(type=..., all=true)` 的 `available=true` 型号，按家族和 `P0 / P1 / P2` 登记到 `workspace/rsi/model_tournament_ledger.json`。用通过 `validate-prompts` 的 `genome_G0.json` 做同条件打样，优先补测尚未覆盖的家族，同族变体只计一次。
    - **前置检查（`pre-veto`）**。原生音频及有声视频按生成请求传 `--expected-duration <秒数>`，静音池与送评文件用 `--ref`。时长偏差 `>15%`、任一声道近满幅采样（绝对值 ≥ 0.985）占比 `>0.08%` 或音乐峰均比 `<9.5 dB` 触发淘汰。真峰值另记。指纹或资格冲突先复核，禁止覆盖旧片或恢复 `ELIMINATED_PERMANENTLY`。
    - **`G1..G_win` 连续减半、纯内生异构协作与冠军深挖**：经 `multi-blind-rank` 每轮淘汰后 `50%` 模型，根据单科长板在 `rhTV` 个人积分通道（`billingScope: {type: "personal"}`，核验仅扣 `remainPoint` 且 `remainMoney` 零消耗）组建 **`100% 0→1` 异构多模型协作 DAG**；收敛至唯一冠军拓扑后精调专属方言与原生旋钮、定点重跑短板节点，保持 `1.0x` 硬切与单一固定线性增益（视频/音频 `-18 LUFS`，音乐 `-14 LUFS`）直至赢得双盲对抗。
 
-2. **内环 · `Ephemeral Blind Judge Subagents`（零记忆双盲品质对抗）**：
-   - 扩筛期运行 `multi-blind-rank` 匿名淘汰并输出异构组队建议；决胜期运行 `blind-judge` 拉起 `Order 1` 与 `Order 2` 双只读沙箱按同流派商业品质盲评。
-   - 有多份同类原作时，可按[语料库双盲找假协议](./references/codex-dual-subagent-prompts.md#corpus-odd-one-out-turing-arena)做 `K 真 + 1 创` 诊断。分别查剪辑网格、因果套路与声音。工作流层面的漏判不能替代全片盲评或触发 Phase 4 放行。
+2. **内环 · `Ephemeral Blind Judge Subagents`（零记忆双盲品质对抗与跨家族联合鉴伪）**：
+   - 扩筛期运行 `multi-blind-rank` 匿名淘汰并输出异构组队建议；决胜期运行 `blind-judge`（支持 `--judge-cli codex|agy|cross`：单家族正反双序或 `Codex × Antigravity` 四考场跨家族交叉盲评，彻底消除同源模型自评偏袒）。
+   - 有多份同类原作时，可按[语料库双盲找假协议](./references/codex-dual-subagent-prompts.md#corpus-odd-one-out-turing-arena)做 `K 真 + 1 创` 诊断（同样推荐启用 `agy` 或 `cross` 跨家族评委）。分别查剪辑网格、因果套路与声音。工作流层面的漏判不能替代全片盲评或触发 Phase 4 放行。
 
 3. **外环 · `Persistent Meta-Skill Subagent`（每轮在本任务 Worktree 分支内复盘热进化并即时生效）**：
    - **每轮 `G_k` 盲评结束后必跑**：

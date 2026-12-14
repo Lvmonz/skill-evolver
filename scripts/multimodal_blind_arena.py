@@ -65,6 +65,9 @@ from skill_vcs import (
 )
 
 CODEX_BIN = os.environ.get("CODEX_BIN", "/Users/jackchi/.local/bin/codex")
+AGY_BIN = os.environ.get("AGY_BIN", "/Users/jackchi/.local/bin/agy")
+DEFAULT_AGY_CREATOR_MODEL = os.environ.get("AIGC_AGY_CREATOR_MODEL", "claude-opus-5-5-high")
+DEFAULT_AGY_JUDGE_MODEL = os.environ.get("AIGC_AGY_JUDGE_MODEL", "gemini-4-hydrogen-xhigh")
 FFMPEG_BIN = os.environ.get("FFMPEG_BIN", "/opt/homebrew/bin/ffmpeg")
 FFPROBE_BIN = os.environ.get("FFPROBE_BIN", "/opt/homebrew/bin/ffprobe")
 SKILL_ROOT = Path(__file__).resolve().parent.parent
@@ -802,6 +805,68 @@ def _isolated_judge_codex_cmd(room_dir: Path, images: list[Path], schema_p: Path
     return cmd
 
 
+def _extract_agy_json_envelope(stdout_txt: str) -> dict[str, Any]:
+    txt = (stdout_txt or "").strip()
+    if not txt:
+        return {}
+    for cand in [txt] + [ln.strip() for ln in reversed(txt.splitlines()) if ln.strip().startswith("{")]:
+        try:
+            obj = json.loads(cand)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            continue
+    return {}
+
+
+def _run_isolated_judge_agy(
+    room_dir: Path,
+    ext: str,
+    images: list[Path],
+    schema_p: Path,
+    out_json: Path,
+    prompt: str,
+    agy_model: str = DEFAULT_AGY_JUDGE_MODEL,
+) -> None:
+    if not Path(AGY_BIN).exists():
+        raise FileNotFoundError(f"Antigravity CLI binary not found at {AGY_BIN}")
+    media_refs = [str(room_dir / f"Specimen_1.{ext}"), str(room_dir / f"Specimen_2.{ext}"), *[str(p) for p in images]]
+    agy_prompt = (
+        f"【物理隔离沙箱考场文件（仅允许通过 read_file 审看当前考场目录 `{room_dir}` 内的样本与探针图，严禁访问任何外部路径）】:\n"
+        f"- 样本与探针文件: {', '.join(media_refs)}\n\n"
+        + prompt
+    )
+    cmd = [
+        AGY_BIN,
+        "-p",
+        agy_prompt,
+        "--model",
+        agy_model,
+        "--effort",
+        "high",
+        "--json-schema",
+        str(schema_p),
+        "--output-format",
+        "json",
+        "--disable-slash-commands",
+        "--sandbox",
+        "--dangerously-skip-permissions",
+        "--add-dir",
+        str(room_dir),
+    ]
+    res = subprocess.run(cmd, cwd=str(room_dir), capture_output=True, text=True, check=True)
+    env = _extract_agy_json_envelope(res.stdout)
+    structured = env.get("structured_output")
+    if not isinstance(structured, dict) or not structured:
+        resp_txt = str(env.get("response") or "")
+        m_json = re.search(r"\{[\s\S]*\}", resp_txt)
+        if m_json:
+            structured = json.loads(m_json.group(0))
+    if not isinstance(structured, dict) or "overall_gsb_preference" not in structured:
+        raise RuntimeError(f"Antigravity Judge did not return valid JUDGE_SCHEMA JSON: {(res.stdout or '')[-600:]}")
+    out_json.write_text(json.dumps(structured, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def run_single_judge_room(
     room_tag: str,
     modality: str,
@@ -813,6 +878,8 @@ def run_single_judge_room(
     s2_probe_png: Path,
     s2_opt: dict[str, Any],
     out_json: Path,
+    judge_cli: str = "codex",
+    judge_agy_model: str = DEFAULT_AGY_JUDGE_MODEL,
 ) -> dict[str, Any]:
     room_dir = Path(tempfile.mkdtemp(prefix=f"arena_{modality}_{room_tag}_"))
     schema_p = room_dir / f"schema_{uuid.uuid4().hex[:8]}.json"
@@ -826,17 +893,22 @@ def run_single_judge_room(
 
         schema_p.write_text(json.dumps(JUDGE_SCHEMA, ensure_ascii=False, indent=2), encoding="utf-8")
         prompt = build_judge_prompt(modality, ext, s1_opt, s2_opt)
-        subprocess.run(
-            _isolated_judge_codex_cmd(
-                room_dir,
-                [room_dir / "Specimen_1_Probe.png", room_dir / "Specimen_2_Probe.png"],
-                schema_p,
-                room_dir / "verdict.json",
-                prompt,
-            ),
-            check=True,
-        )
-        shutil.copyfile(room_dir / "verdict.json", out_json)
+        probe_imgs = [room_dir / "Specimen_1_Probe.png", room_dir / "Specimen_2_Probe.png"]
+        verdict_tmp = room_dir / "verdict.json"
+        if judge_cli == "agy":
+            _run_isolated_judge_agy(room_dir, ext, probe_imgs, schema_p, verdict_tmp, prompt, agy_model=judge_agy_model)
+        else:
+            subprocess.run(
+                _isolated_judge_codex_cmd(
+                    room_dir,
+                    probe_imgs,
+                    schema_p,
+                    verdict_tmp,
+                    prompt,
+                ),
+                check=True,
+            )
+        shutil.copyfile(verdict_tmp, out_json)
         return json.loads(out_json.read_text(encoding="utf-8"))
     finally:
         shutil.rmtree(room_dir, ignore_errors=True)
@@ -863,7 +935,8 @@ def combine_votes(v1: str, v2: str) -> str:
 
 def run_blind_arena(modality: str, ref_path: Path, cand_path: Path, round_id: str, out_dir: Path,
                     pre_veto: dict[str, Any] | None = None, *, ledger_path: Path | None = None,
-                    model_code: str | None = None) -> dict[str, Any]:
+                    model_code: str | None = None, judge_cli: str = "codex",
+                    judge_agy_model: str = DEFAULT_AGY_JUDGE_MODEL) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     if bool(ledger_path) != bool(model_code):
         raise ValueError("Full judging requires both ledger and candidate code.")
@@ -911,45 +984,114 @@ def run_blind_arena(modality: str, ref_path: Path, cand_path: Path, round_id: st
     analyze(cand_norm, "Specimen_1", cand_p1)
     analyze(ref_norm, "Specimen_2", ref_p2)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        f1 = pool.submit(
-            run_single_judge_room, "order1", modality, ext,
-            ref_norm, ref_p1, ref_opt, cand_norm, cand_p2, cand_opt,
-            out_dir / "judge_order1_ref_first.json",
-        )
-        f2 = pool.submit(
-            run_single_judge_room, "order2", modality, ext,
-            cand_norm, cand_p1, cand_opt, ref_norm, ref_p2, ref_opt,
-            out_dir / "judge_order2_cand_first.json",
-        )
-        r1, r2 = f1.result(), f2.result()
+    eff_judge_cli = judge_cli.strip().lower()
+    if eff_judge_cli in ("agy", "cross") and not Path(AGY_BIN).exists():
+        print(f"[WARN] AGY_BIN not found at {AGY_BIN}; falling back judge_cli from '{eff_judge_cli}' to 'codex'.", file=sys.stderr)
+        eff_judge_cli = "codex"
 
+    if eff_judge_cli == "cross":
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            f1_c = pool.submit(
+                run_single_judge_room, "order1_codex", modality, ext,
+                ref_norm, ref_p1, ref_opt, cand_norm, cand_p2, cand_opt,
+                out_dir / "judge_order1_ref_first.json", "codex", judge_agy_model,
+            )
+            f2_c = pool.submit(
+                run_single_judge_room, "order2_codex", modality, ext,
+                cand_norm, cand_p1, cand_opt, ref_norm, ref_p2, ref_opt,
+                out_dir / "judge_order2_cand_first.json", "codex", judge_agy_model,
+            )
+            f1_a = pool.submit(
+                run_single_judge_room, "order1_agy", modality, ext,
+                ref_norm, ref_p1, ref_opt, cand_norm, cand_p2, cand_opt,
+                out_dir / "judge_order1_agy_ref_first.json", "agy", judge_agy_model,
+            )
+            f2_a = pool.submit(
+                run_single_judge_room, "order2_agy", modality, ext,
+                cand_norm, cand_p1, cand_opt, ref_norm, ref_p2, ref_opt,
+                out_dir / "judge_order2_agy_cand_first.json", "agy", judge_agy_model,
+            )
+            r1_c, r2_c, r1_a, r2_a = f1_c.result(), f2_c.result(), f1_a.result(), f2_a.result()
+
+        order1_rooms = [r1_c, r1_a]
+        order2_rooms = [r2_c, r2_a]
+        v1 = combine_votes(map_vote(r1_c["overall_gsb_preference"], False), map_vote(r1_a["overall_gsb_preference"], False))
+        v2 = combine_votes(map_vote(r2_c["overall_gsb_preference"], True), map_vote(r2_a["overall_gsb_preference"], True))
+        codex_gsb = combine_votes(map_vote(r1_c["overall_gsb_preference"], False), map_vote(r2_c["overall_gsb_preference"], True))
+        agy_gsb = combine_votes(map_vote(r1_a["overall_gsb_preference"], False), map_vote(r2_a["overall_gsb_preference"], True))
+        overall_gsb = combine_votes(codex_gsb, agy_gsb)
+        axis_gsb = {
+            k: combine_votes(
+                combine_votes(map_vote(r1_c["per_axis_gsb"][k], False), map_vote(r2_c["per_axis_gsb"][k], True)),
+                combine_votes(map_vote(r1_a["per_axis_gsb"][k], False), map_vote(r2_a["per_axis_gsb"][k], True)),
+            )
+            for k in AXIS_WEIGHTS
+        }
+        panel_meta: dict[str, Any] = {
+            "judge_cli": "cross",
+            "codex_debiased_gsb": codex_gsb,
+            "agy_model": judge_agy_model,
+            "agy_debiased_gsb": agy_gsb,
+        }
+    else:
+        single_cli = "agy" if eff_judge_cli == "agy" else "codex"
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            f1 = pool.submit(
+                run_single_judge_room, f"order1_{single_cli}", modality, ext,
+                ref_norm, ref_p1, ref_opt, cand_norm, cand_p2, cand_opt,
+                out_dir / "judge_order1_ref_first.json", single_cli, judge_agy_model,
+            )
+            f2 = pool.submit(
+                run_single_judge_room, f"order2_{single_cli}", modality, ext,
+                cand_norm, cand_p1, cand_opt, ref_norm, ref_p2, ref_opt,
+                out_dir / "judge_order2_cand_first.json", single_cli, judge_agy_model,
+            )
+            r1, r2 = f1.result(), f2.result()
+        order1_rooms = [r1]
+        order2_rooms = [r2]
+        v1 = map_vote(r1["overall_gsb_preference"], s1_is_cand=False)
+        v2 = map_vote(r2["overall_gsb_preference"], s1_is_cand=True)
+        overall_gsb = combine_votes(v1, v2)
+        axis_gsb = {
+            k: combine_votes(map_vote(r1["per_axis_gsb"][k], False), map_vote(r2["per_axis_gsb"][k], True))
+            for k in AXIS_WEIGHTS
+        }
+        panel_meta = {"judge_cli": single_cli, **({"agy_model": judge_agy_model} if single_cli == "agy" else {})}
+
+    n_pairs = len(order1_rooms)
     cand_scores = {
-        k: round((float(r1["specimen_2_scores_1_to_5"][k]) + float(r2["specimen_1_scores_1_to_5"][k])) / 2.0, 2)
+        k: round(
+            sum(float(ro1["specimen_2_scores_1_to_5"][k]) + float(ro2["specimen_1_scores_1_to_5"][k]) for ro1, ro2 in zip(order1_rooms, order2_rooms))
+            / (2.0 * n_pairs),
+            2,
+        )
         for k in AXIS_WEIGHTS
     }
     ref_scores = {
-        k: round((float(r1["specimen_1_scores_1_to_5"][k]) + float(r2["specimen_2_scores_1_to_5"][k])) / 2.0, 2)
+        k: round(
+            sum(float(ro1["specimen_1_scores_1_to_5"][k]) + float(ro2["specimen_2_scores_1_to_5"][k]) for ro1, ro2 in zip(order1_rooms, order2_rooms))
+            / (2.0 * n_pairs),
+            2,
+        )
         for k in AXIS_WEIGHTS
     }
     cand_w = round(sum(cand_scores[k] * w for k, w in AXIS_WEIGHTS.items()), 3)
     ref_w = round(sum(ref_scores[k] * w for k, w in AXIS_WEIGHTS.items()), 3)
 
-    v1 = map_vote(r1["overall_gsb_preference"], s1_is_cand=False)
-    v2 = map_vote(r2["overall_gsb_preference"], s1_is_cand=True)
-    overall_gsb = combine_votes(v1, v2)
-    axis_gsb = {
-        k: combine_votes(map_vote(r1["per_axis_gsb"][k], False), map_vote(r2["per_axis_gsb"][k], True))
-        for k in AXIS_WEIGHTS
-    }
-
-    veto1 = bool(r1["specimen_2_hard_veto"]["triggered"])
-    veto2 = bool(r2["specimen_1_hard_veto"]["triggered"])
+    veto1 = any(bool(ro1["specimen_2_hard_veto"]["triggered"]) for ro1 in order1_rooms)
+    veto2 = any(bool(ro2["specimen_1_hard_veto"]["triggered"]) for ro2 in order2_rooms)
     hard_veto = veto1 or veto2
     if ledger_path:
         record_pre_veto(ledger_path, round_id, cand_path.resolve(), pre_veto, full_modality=modality)
     review = not pre_veto["passed"] or veto1 != veto2 or (not hard_veto and overall_gsb == "SPLIT_DECISION")
-    veto_reasons = list(dict.fromkeys(pre_veto["reasons"] + r1["specimen_2_hard_veto"]["reasons"] + r2["specimen_1_hard_veto"]["reasons"]))
+    all_veto_r = list(pre_veto["reasons"])
+    all_tells: list[str] = []
+    all_presc: list[str] = []
+    for ro1, ro2 in zip(order1_rooms, order2_rooms):
+        all_veto_r.extend(ro1["specimen_2_hard_veto"]["reasons"] + ro2["specimen_1_hard_veto"]["reasons"])
+        all_tells.extend(ro1["specimen_2_detection_tells"] + ro2["specimen_1_detection_tells"])
+        all_presc.extend(ro1["industrial_optimization_prescriptions"] + ro2["industrial_optimization_prescriptions"])
+    veto_reasons = list(dict.fromkeys(all_veto_r))
     if not cand_path.is_file() or media_hash(cand_path) != pre_veto["candidate_sha256"]:
         review = True
         veto_reasons.append("Candidate changed during judging.")
@@ -989,11 +1131,10 @@ def run_blind_arena(modality: str, ref_path: Path, cand_path: Path, round_id: st
             "candidate_5axis_scores": cand_scores,
             "reference_5axis_scores": ref_scores,
             "debiased_per_axis_gsb": axis_gsb,
+            "judge_panel": panel_meta,
         },
-        "why_candidate_was_detected": list(dict.fromkeys(r1["specimen_2_detection_tells"] + r2["specimen_1_detection_tells"])),
-        "creator_optimization_prescriptions": list(
-            dict.fromkeys(r1["industrial_optimization_prescriptions"] + r2["industrial_optimization_prescriptions"])
-        ),
+        "why_candidate_was_detected": list(dict.fromkeys(all_tells)),
+        "creator_optimization_prescriptions": list(dict.fromkeys(all_presc)),
     }
     verdict_p.write_text(json.dumps(verdict, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(verdict, ensure_ascii=False, indent=2))
@@ -1007,6 +1148,8 @@ def run_multi_blind_tournament(
     round_id: str,
     out_dir: Path,
     ledger_path: Path | None = None,
+    judge_cli: str = "codex",
+    judge_agy_model: str = DEFAULT_AGY_JUDGE_MODEL,
 ) -> dict[str, Any]:
     """Evaluates all surviving candidate models against the reference quality benchmark and halves the pool."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1027,7 +1170,10 @@ def run_multi_blind_tournament(
         if not path.is_file() or media_hash(path) != pv["candidate_sha256"]:
             review.append({"model_code": code, "reasons": ["Candidate changed after pre-veto."]})
             continue
-        verdict = run_blind_arena(modality, ref_path, path, f"{round_id}_{code}", sub_dir, pre_veto=pv)
+        verdict = run_blind_arena(
+            modality, ref_path, path, f"{round_id}_{code}", sub_dir,
+            pre_veto=pv, judge_cli=judge_cli, judge_agy_model=judge_agy_model,
+        )
         gate, g2 = verdict["gate1_hard_veto"], verdict["gate2_swap_debiased_gsb"]
         ax = g2["candidate_5axis_scores"]
         item = {
@@ -1279,7 +1425,96 @@ def _run_persistent_codex(
     return sid, last_msg
 
 
-def run_meta_skill_evolution(round_id: str, workspace_dir: Path, skill_dir: Path | None = None) -> dict[str, Any]:
+def _run_persistent_agy(
+    role_key: str,
+    workspace_dir: Path,
+    prompt: str,
+    out_msg_path: Path,
+    model: str = DEFAULT_AGY_CREATOR_MODEL,
+    add_dirs: list[Path] | None = None,
+) -> tuple[str | None, str]:
+    """Executes or resumes an Antigravity CLI (`agy`) persistent conversation and saves its conversation UUID."""
+    if not Path(AGY_BIN).exists():
+        raise FileNotFoundError(f"Antigravity CLI binary not found at {AGY_BIN}")
+    sess_file = workspace_dir / "workspace" / "rsi" / "persistent_sessions.json"
+    sess_file.parent.mkdir(parents=True, exist_ok=True)
+    sessions = json.loads(sess_file.read_text(encoding="utf-8")) if sess_file.exists() else {}
+    existing_sid = sessions.get(role_key)
+
+    def _build_cmd(resume_id: str | None) -> list[str]:
+        c = [
+            AGY_BIN,
+            "-p",
+            prompt,
+            "--model",
+            model,
+            "--effort",
+            "high",
+            "--output-format",
+            "json",
+            "--disable-slash-commands",
+            "--dangerously-skip-permissions",
+        ]
+        if resume_id:
+            c += ["--resume", resume_id]
+        for d in (add_dirs or []):
+            c += ["--add-dir", str(d)]
+        return c
+
+    out_msg_path.parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.run(_build_cmd(existing_sid), cwd=str(workspace_dir), capture_output=True, text=True)
+    if proc.returncode != 0 and existing_sid:
+        proc = subprocess.run(_build_cmd(None), cwd=str(workspace_dir), capture_output=True, text=True)
+    if proc.returncode != 0:
+        combined_log = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        raise RuntimeError(f"Persistent Antigravity CLI ({role_key}) failed with exit {proc.returncode}:\n{combined_log[-3000:]}")
+
+    env = _extract_agy_json_envelope(proc.stdout)
+    sid = str(env.get("conversation_id") or existing_sid or "") or None
+    if sid:
+        sessions[role_key] = sid
+        sess_file.write_text(json.dumps(sessions, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    last_msg = str(env.get("response") or proc.stdout or "")
+    out_msg_path.write_text(last_msg, encoding="utf-8")
+    return sid, last_msg
+
+
+def _should_auto_route_creator_to_agy(workspace_dir: Path) -> bool:
+    """Detect when Codex prose/workflow authoring hit repeated blind-arena detection and should switch to Antigravity CLI."""
+    if not Path(AGY_BIN).exists():
+        return False
+    if os.environ.get("AIGC_CREATOR_CLI", "").strip().lower() == "agy":
+        return True
+    turing_ledger = workspace_dir / "workspace" / "workflow_turing_arena" / "arena_evolution_ledger.json"
+    if turing_ledger.exists():
+        try:
+            td = json.loads(turing_ledger.read_text(encoding="utf-8"))
+            caught_cnt = sum(1 for r in (td.get("rounds") or []) if r.get("judge_caught_synthetic"))
+            if caught_cnt >= 1:
+                return True
+        except Exception:
+            pass
+    blind_dir = workspace_dir / "workspace" / "blind_eval"
+    if blind_dir.exists():
+        verdict_files = sorted(blind_dir.glob("*/blind_arena_verdict.json"), key=lambda p: p.stat().st_mtime)
+        if len(verdict_files) >= 2:
+            try:
+                recent = [json.loads(p.read_text(encoding="utf-8")) for p in verdict_files[-2:]]
+                if all(not v.get("final_passed") for v in recent):
+                    return True
+            except Exception:
+                pass
+    return False
+
+
+def run_meta_skill_evolution(
+    round_id: str,
+    workspace_dir: Path,
+    skill_dir: Path | None = None,
+    meta_cli: str = "codex",
+    meta_agy_model: str = DEFAULT_AGY_CREATOR_MODEL,
+) -> dict[str, Any]:
     """
     Outer-Loop Persistent Meta-Skill Subagent (Git Worktree Isolated):
     Evolves ONLY `<workspace_dir>/.skill_worktrees/aigc-reverse-forge` (`rsi/*` branch), NEVER global `main`!
@@ -1311,15 +1546,25 @@ def run_meta_skill_evolution(round_id: str, workspace_dir: Path, skill_dir: Path
     )
 
     out_md = rsi_dir / f"meta_skill_audit_{round_id}.md"
-    sid, summary_txt = _run_persistent_codex(
-        role_key="meta_skill_session_id",
-        workspace_dir=workspace_dir,
-        prompt=meta_prompt,
-        out_msg_path=out_md,
-        enable_rhtv=False,
-        enable_audio=False,
-        add_dirs=[active_wt],
-    )
+    if meta_cli == "agy" and Path(AGY_BIN).exists():
+        sid, summary_txt = _run_persistent_agy(
+            role_key="agy_meta_skill_session_id",
+            workspace_dir=workspace_dir,
+            prompt=meta_prompt,
+            out_msg_path=out_md,
+            model=meta_agy_model,
+            add_dirs=[active_wt],
+        )
+    else:
+        sid, summary_txt = _run_persistent_codex(
+            role_key="meta_skill_session_id",
+            workspace_dir=workspace_dir,
+            prompt=meta_prompt,
+            out_msg_path=out_md,
+            enable_rhtv=False,
+            enable_audio=False,
+            add_dirs=[active_wt],
+        )
 
     val_errors = validate_skill_directory(active_wt, workspace_dir)
     rolled_back = False
@@ -1369,8 +1614,15 @@ def run_meta_skill_evolution(round_id: str, workspace_dir: Path, skill_dir: Path
     return record
 
 
-def run_creator_persistent_step(round_id: str, workspace_dir: Path, user_prompt: str, skill_dir: Path | None = None) -> dict[str, Any]:
-    """Inner-Loop Persistent Creator Subagent: bound to isolated task worktree and hot-loads latest branch Skill delta."""
+def run_creator_persistent_step(
+    round_id: str,
+    workspace_dir: Path,
+    user_prompt: str,
+    skill_dir: Path | None = None,
+    creator_cli: str = "codex",
+    creator_agy_model: str = DEFAULT_AGY_CREATOR_MODEL,
+) -> dict[str, Any]:
+    """Inner-Loop Persistent Creator Subagent: bound to isolated task worktree and supports Codex / Antigravity CLI routing."""
     wt_info = resolve_or_bootstrap_worktree(workspace_dir)
     active_wt = Path(wt_info["worktree_path"]).resolve()
     rsi_dir = workspace_dir / "workspace" / "rsi"
@@ -1394,17 +1646,36 @@ def run_creator_persistent_step(round_id: str, workspace_dir: Path, user_prompt:
     )
     full_prompt = f"{hot_prefix}{doctrine_reminder}{user_prompt}"
     out_md = rsi_dir / f"creator_step_{round_id}.md"
-    sid, msg = _run_persistent_codex(
-        role_key="creator_session_id",
-        workspace_dir=workspace_dir,
-        prompt=full_prompt,
-        out_msg_path=out_md,
-        enable_rhtv=True,
-        enable_audio=True,
-        add_dirs=[active_wt],
+
+    req_cli = creator_cli.strip().lower()
+    use_agy = (req_cli == "agy" and Path(AGY_BIN).exists()) or (
+        req_cli == "auto" and _should_auto_route_creator_to_agy(workspace_dir)
     )
+    if use_agy:
+        active_cli = "agy"
+        sid, msg = _run_persistent_agy(
+            role_key="agy_creator_session_id",
+            workspace_dir=workspace_dir,
+            prompt=full_prompt,
+            out_msg_path=out_md,
+            model=creator_agy_model,
+            add_dirs=[active_wt],
+        )
+    else:
+        active_cli = "codex"
+        sid, msg = _run_persistent_codex(
+            role_key="creator_session_id",
+            workspace_dir=workspace_dir,
+            prompt=full_prompt,
+            out_msg_path=out_md,
+            enable_rhtv=True,
+            enable_audio=True,
+            add_dirs=[active_wt],
+        )
     res = {
         "round_id": round_id,
+        "creator_cli": active_cli,
+        "creator_model": creator_agy_model if active_cli == "agy" else "gpt-6.3-astra",
         "worktree_path": str(active_wt),
         "branch_name": wt_info["branch_name"],
         "creator_session_id": sid,
@@ -1448,8 +1719,10 @@ def main() -> None:
     p_multi.add_argument("--round-id", default=f"tournament_{uuid.uuid4().hex[:6]}")
     p_multi.add_argument("--ledger", type=Path, default=None)
     p_multi.add_argument("--out-dir", type=Path, default=None)
+    p_multi.add_argument("--judge-cli", choices=["codex", "agy", "cross"], default="codex")
+    p_multi.add_argument("--judge-agy-model", default=DEFAULT_AGY_JUDGE_MODEL)
 
-    p_jud = sub.add_parser("blind-judge", help="Run parallel swap-debiased Codex 6.3 blind evaluation")
+    p_jud = sub.add_parser("blind-judge", help="Run parallel swap-debiased Codex 6.3 / Antigravity CLI blind evaluation")
     p_jud.add_argument("--modality", choices=["video", "audio", "music"], required=True)
     p_jud.add_argument("--ref", type=Path, required=True)
     p_jud.add_argument("--cand", type=Path, required=True)
@@ -1457,6 +1730,8 @@ def main() -> None:
     p_jud.add_argument("--model-code", help="Full candidate ID as registered in the ledger")
     p_jud.add_argument("--round-id", default=f"round_{uuid.uuid4().hex[:6]}")
     p_jud.add_argument("--out-dir", type=Path, default=None)
+    p_jud.add_argument("--judge-cli", choices=["codex", "agy", "cross"], default="codex")
+    p_jud.add_argument("--judge-agy-model", default=DEFAULT_AGY_JUDGE_MODEL)
 
     p_vsk = sub.add_parser("validate-skill", help="Validate Skill files against Meta-RSI safety, anti-overfitting & bloat gates")
     p_vsk.add_argument("--skill-dir", type=Path, default=SKILL_ROOT)
@@ -1466,11 +1741,15 @@ def main() -> None:
     p_meta.add_argument("--round-id", required=True)
     p_meta.add_argument("--workspace", type=Path, default=Path.cwd())
     p_meta.add_argument("--skill-dir", type=Path, default=SKILL_ROOT)
+    p_meta.add_argument("--meta-cli", choices=["codex", "agy"], default="codex")
+    p_meta.add_argument("--meta-agy-model", default=DEFAULT_AGY_CREATOR_MODEL)
 
     p_cre = sub.add_parser("creator-step", help="Run/resume Persistent Creator Subagent with hot-reloaded Skill delta")
     p_cre.add_argument("--round-id", required=True)
     p_cre.add_argument("--workspace", type=Path, default=Path.cwd())
     p_cre.add_argument("--skill-dir", type=Path, default=None)
+    p_cre.add_argument("--creator-cli", choices=["codex", "agy", "auto"], default="codex")
+    p_cre.add_argument("--creator-agy-model", default=DEFAULT_AGY_CREATOR_MODEL)
     g_pr = p_cre.add_mutually_exclusive_group(required=True)
     g_pr.add_argument("--prompt", type=str)
     g_pr.add_argument("--prompt-file", type=Path)
@@ -1538,6 +1817,7 @@ def main() -> None:
         run_multi_blind_tournament(
             args.modality, args.ref.resolve(), pairs, args.round_id, out_d.resolve(),
             ledger_path=args.ledger.resolve() if args.ledger else None,
+            judge_cli=args.judge_cli, judge_agy_model=args.judge_agy_model,
         )
 
     elif args.cmd == "blind-judge":
@@ -1545,7 +1825,8 @@ def main() -> None:
             p_jud.error("provide --ledger and --model-code together")
         out_d = args.out_dir or (Path.cwd() / "workspace" / "blind_eval" / args.round_id)
         run_blind_arena(args.modality, args.ref.resolve(), args.cand.resolve(), args.round_id, out_d.resolve(),
-                        ledger_path=args.ledger, model_code=args.model_code)
+                        ledger_path=args.ledger, model_code=args.model_code,
+                        judge_cli=args.judge_cli, judge_agy_model=args.judge_agy_model)
 
     elif args.cmd == "validate-skill":
         errs = validate_skill_directory(args.skill_dir.resolve(), args.workspace.resolve() if args.workspace else None)
@@ -1556,12 +1837,15 @@ def main() -> None:
 
     elif args.cmd == "meta-skill-evolve":
         sd = args.skill_dir.resolve() if args.skill_dir and args.skill_dir != SKILL_ROOT else None
-        run_meta_skill_evolution(args.round_id, args.workspace.resolve(), sd)
+        run_meta_skill_evolution(args.round_id, args.workspace.resolve(), sd, meta_cli=args.meta_cli, meta_agy_model=args.meta_agy_model)
 
     elif args.cmd == "creator-step":
         ptxt = args.prompt if args.prompt is not None else args.prompt_file.read_text(encoding="utf-8")
         sd = args.skill_dir.resolve() if args.skill_dir else None
-        run_creator_persistent_step(args.round_id, args.workspace.resolve(), ptxt, sd)
+        run_creator_persistent_step(
+            args.round_id, args.workspace.resolve(), ptxt, sd,
+            creator_cli=args.creator_cli, creator_agy_model=args.creator_agy_model,
+        )
 
     elif args.cmd == "skill-vcs":
         if args.vcs_cmd == "sync-main":

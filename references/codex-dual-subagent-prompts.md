@@ -1,8 +1,8 @@
-# Codex CLI (`gpt-6.3-astra` Persistent Mode) 三代理双环对抗、模型漏斗收敛与 Meta-Skill 自进化协议
+# Codex CLI (`gpt-6.3-astra`) × Antigravity CLI (`agy`) 异构三代理双环对抗、模型漏斗收敛与 Meta-Skill 自进化协议
 
-本协议定义了如何基于 **Codex Persistent Mode（`-m gpt-6.3-astra -c 'model_reasoning_effort="persistent"' --enable multi_agent_v2` + `codex exec` / `codex exec resume <session_id>`）** 协同运行三大角色：
-1. **持久态创作代理（`Persistent Creator Agent`）**：跨轮次保留完整模型试错与画布拓扑记忆，执行「全目录可用模型扩筛 → 基于双盲 RSI 连续减半缩小范围 → 纯内生多模型协同组装 → 冠军模型专属方言深挖」；
-2. **零记忆双盲评委代理（`Ephemeral Blind Judge Subagents`）**：每轮新建独立只读临时沙箱（`--ephemeral -s read-only`），执行正反序双考场同流派品质盲测；
+本协议定义了如何协同 **Codex Persistent Mode（`-m gpt-6.3-astra -c 'model_reasoning_effort="persistent"' --enable multi_agent_v2` + `codex exec` / `codex exec resume <session_id>`）** 与 **Antigravity CLI（`agy -p ... --model claude-opus-5-5-high|gemini-4-hydrogen-xhigh` + `--resume <conversation_id>` / `--sandbox --json-schema`）** 运行三大角色：
+1. **持久态创作代理（`Persistent Creator Agent`）**：跨轮次保留完整模型试错与画布拓扑记忆，支持 `--creator-cli codex|agy|auto` 异构切换（当 Codex 写剧作文字或合成 Workflow 暴露同源套路时自动切换至 `agy` `claude-opus-5-5-high`），执行「全目录可用模型扩筛 → 双盲 RSI 连续减半 → 纯内生多模型协同组装 → 冠军模型专属方言深挖」；
+2. **零记忆双盲评委代理（`Ephemeral Blind Judge Subagents`）**：每轮新建独立只读临时沙箱（Codex `--ephemeral -s read-only` / Antigravity `--sandbox --disable-slash-commands`），支持 `--judge-cli codex|agy|cross` 单家族正反序或跨模型家族四考场交叉品质盲测；
 3. **持久态元技能复盘与热进化代理（`Persistent Meta-Skill Subagent`）**：跨轮次追踪本 Skill 的控制效能，每轮结束仅在本任务隔离 Worktree 分支内热修补 `aigc-reverse-forge` 控制漏洞，**下一轮立即热加载新 Skill 运行，收官时仅提交 PR 供人类所有者本人合入**。
 
 ---
@@ -17,6 +17,18 @@
 
 ---
 
+## 一·B、异构双 CLI 引擎路由与防自博弈盲区机制（`Codex CLI` × `Antigravity CLI`）
+
+单一模型家族在「既当 Creator 写文字/Workflow、又当 Judge 审稿」时易陷入两类瓶颈：① 生成端出现模型特有八股指纹（如伏笔过度闭合、虚词频率偏移、固定句式节奏）；② 评审端出现同家族自评盲区（Self-Preference Bias）。因此协议内置双 CLI 异构路由：
+
+| 场景触发条件 | 引擎路由切换动作 | CLI 物理隔离与持久化执行规范 |
+| :--- | :--- | :--- |
+| **原生音视频拆解与 `rhTV` 画布调度** | `Codex CLI (gpt-6.3-astra)` | 启用 `video_understanding`、`file_backed_tool_audio` 与 `rhTV` MCP，负责多模态物理取证和画布节点运行。 |
+| **Codex 文字/剧作/Workflow 创作套路化或盲测被识破** | `Creator` 切换至 `Antigravity CLI`（`--creator-cli agy` 或 `auto`，默认 `claude-opus-5-5-high`，备选 `gemini-4-hydrogen-xhigh`） | 首轮调用 `agy -p ... --model claude-opus-5-5-high --effort high --output-format json --disable-slash-commands` 记录 `conversation_id` 至 `persistent_sessions.json`（`agy_creator_session_id`），后续通过 `--resume <id>` 跨轮延续；结构化 Genome/Workflow 编译启用 `--json-schema <schema.json>` 提取 `structured_output`。 |
+| **跨家族独立鉴伪 / 消除同源评委盲区** | `Judge` 启用 `Antigravity CLI`（`--judge-cli agy`）或双家族交叉评审（`--judge-cli cross`） | 评委沙箱严禁 `--resume` / `-c`：在 `/tmp/arena_<uuid>/` 下以 `agy -p ... --model gemini-4-hydrogen-xhigh --sandbox --disable-slash-commands --json-schema <schema.json> --output-format json` 零记忆运行；`cross` 模式并行运行 `Codex (Order1+2)` 与 `Antigravity (Order1+2)` 四考场去偏合议，任一家族检出硬破绽均纳入下一轮进化处方。 |
+
+---
+
 ## 二、内环创作代理（`Persistent Creator Agent`）标准协议与命令
 
 统一通过脚本托管持久会话 ID（记录在 `workspace/rsi/persistent_sessions.json`）并自动置顶注入上一轮产生的 `hot_reload_skill_delta`：
@@ -25,6 +37,8 @@
 python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_blind_arena.py creator-step \
   --round-id rsi_G{k} \
   --workspace <WORKSPACE_ROOT> \
+  --creator-cli auto \
+  --creator-agy-model claude-opus-5-5-high \
   --prompt-file workspace/rsi/G{k}/creator_prompt.md
 ```
 
