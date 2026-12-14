@@ -84,6 +84,7 @@ python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimod
 
 2. **内环 · `Ephemeral Blind Judge Subagents`（零记忆双盲品质对抗）**：
    - 扩筛期运行 `multi-blind-rank` 匿名淘汰并输出异构组队建议；决胜期运行 `blind-judge` 拉起 `Order 1` 与 `Order 2` 双只读沙箱按同流派商业品质盲评。
+   - 有多份同类原作时，可按[语料库双盲找假协议](./references/codex-dual-subagent-prompts.md#corpus-odd-one-out-turing-arena)做 `K 真 + 1 创` 诊断。分别查剪辑网格、因果套路与声音。工作流层面的漏判不能替代全片盲评或触发 Phase 4 放行。
 
 3. **外环 · `Persistent Meta-Skill Subagent`（每轮在本任务 Worktree 分支内复盘热进化并即时生效）**：
    - **每轮 `G_k` 盲评结束后必跑**：
