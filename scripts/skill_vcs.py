@@ -419,6 +419,7 @@ def submit_pull_request(
     title: str,
     rationale: str,
     dry_run: bool = False,
+    track_scope: str = "general",
 ) -> dict[str, Any]:
     """
     Phase 5 Finalization Action (Agent-safe, PR-only):
@@ -478,7 +479,9 @@ def submit_pull_request(
 
     evidence = _collect_empirical_evidence(workspace_dir)
     proposal_md = (
-        f"## 1. Control Gap & Cross-Topic Generalizability Rationale\n{rationale}\n\n"
+        f"## 1. AIGC Track Scope & Cross-Genre Generalizability Rationale (`track={track_scope}`)\n"
+        f"- **Target AIGC Track**: `{track_scope}` (Must generalize across ALL genres/styles/topics within this AIGC track; zero single-project customization)\n\n"
+        f"{rationale}\n\n"
         f"## 2. Metadata & Verification Gates\n"
         f"- **Local Audit ID**: `{pr_id}`\n"
         f"- **Branch**: `{branch}` (`{commits_ahead}` commit(s) ahead of base `{base_sha[:8]}`)\n"
@@ -549,6 +552,7 @@ def submit_pull_request(
         "github_pr_number": github_pr_number,
         "github_pr_url": github_pr_url,
         "status": "OPEN_ON_GITHUB_AWAITING_OWNER",
+        "track_scope": track_scope,
         "title": title,
         "rationale": rationale,
         "source_workspace": str(workspace_dir),

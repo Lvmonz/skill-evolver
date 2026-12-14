@@ -50,14 +50,14 @@
 
 ### 1. 全可用家族广谱赛马池与精确 Schema 护栏（严禁混用 Custom 与 Inspo 枚举！）
 
-| 优先级 | `rhTV` `modelCode` | 音乐听感画像（编曲 / 旋律 / 唱腔专长） | 精确 `params` 关键约束与纯内生 `0→1` 角色 |
+| 优先级 | `rhTV` `modelCode` | 跨流派通用音乐能力画像（编曲 / 旋律 / 演唱专长） | 精确 `params` 关键约束与纯内生 `0→1` 角色 |
 | :--- | :--- | :--- | :--- |
-| **P0** | `text-music-rhart-audio-suno-v6-custom` | 长程多幕曲式（`[Intro]..[Outro]`）起承转合极稳，主副歌编曲加减法与尾奏收束克制自然，直出 `48kHz WAV` | 必填 `title, prompt(纯唱词+短曲式标签), tags(音乐风格与编曲唱腔描述)`；支持 `negativeTags, styleWeight, weirdnessConstraint, duration(10-360), audioFormat="wav", vocalGender="m"/"f"` |
-| **P0** | `text-music-rhart-audio-suno-v6-wild-custom` | 戏剧张力、戏腔真假声折音翻高、微醺呼吸感与跨流派（民乐×爵士/室内乐）融合表现力上限极高 | 字段同 `V6 Custom`（`autoLyrics="false"`）；极具真人歌手灵魂感的正面夺冠主力 |
-| **P1** | `text-music-mureka-ai-mureka-v9`<br>`text-music-mureka-ai-mureka-o2` | `MusiCoT` 音乐思维链架构，原声拨弦/管弦乐器声部分离度高、旋律线条干净 | `lyrics` 放纯唱词与短段落标签，`prompt` 放编曲与唱腔设计（`<=1024` 字符），只读素材 ID 留空 |
-| **P1 (上游器乐锚点)** | `text-audio-mureka-ai-mureka-v9` *(纯伴奏)* | 纯民乐（琵琶/古筝/笛箫/二胡）/爵士钢琴原声器乐动机干净温润、零人声伪影 | 仅 `prompt` 可写；**可作为 `Suno V6 Inspo` 或 `Mureka V8` 的 100% 纯内生上游原声器乐动机锚点**！ |
-| **P1 (纯内生接力)** | `text-music-rhart-audio-suno-v6-inspo`<br>`audio-audio-mureka-ai-mureka-v8` | 接收同画布上游原创器乐动机连线，锁死五声调式色彩、真乐器木质音色与空间声场后展开全曲演唱 | **严禁上传原曲或本地分轨！** `Inspo` 的 `audioUrls` 仅靠 `canvas_edge_connect` 连线注入；**注意 Schema 差异**：`Inspo` 用 `version / audioWeight / weirdness / vocalGender="Male"|"Female"`，严禁套用 Custom 的 `duration / weirdnessConstraint / "m"|"f"`！ |
-| **P1/P2** | `text-music-bytedance-doubao-seed-audio-1.0`<br>`text-music-rhart-audio-suno-v6-mini-custom`<br>`text-music-rhart-audio-music-2.5` | `V6 Mini` 适合低成本快速探路；`Music 2.5` 华语咬字正但易把方括号长句唱出且默认码率偏低 | `Music 2.5` 的 `lyrics` 严禁放任何编曲提示，显式传最高可用字符串 `bitrate="256000", sampleRate="44100"`；统一进 `G0` 盲听检验 |
+| **P0** | `text-music-rhart-audio-suno-v6-custom` | 长程多幕曲式（`[Intro]..[Outro]`）结构稳定性极强，主副歌声部加减法、和声织体与尾奏收束均衡，直出 `48kHz WAV` | 必填 `title, prompt(纯唱词+短曲式标签), tags(曲风编曲与演唱描述)`；支持 `negativeTags, styleWeight, weirdnessConstraint, duration(10-360), audioFormat="wav", vocalGender="m"/"f"` |
+| **P0** | `text-music-rhart-audio-suno-v6-wild-custom` | 人声戏剧表现力、大跨度音区换声爆发、微呼吸人性化演绎与跨流派编曲融合上限更高 | 字段同 `V6 Custom`（`autoLyrics="false"`）；强情感张力与个性化唱腔风格正面夺冠主力 |
+| **P1** | `text-music-mureka-ai-mureka-v9`<br>`text-music-mureka-ai-mureka-o2` | `MusiCoT` 音乐思维链架构，多乐器声部分离度高、主旋律动机与和声织体清晰干净 | `lyrics` 放纯唱词与短段落标签，`prompt` 放曲风编曲与人声设计（`<=1024` 字符），只读素材 ID 留空 |
+| **P1 (上游器乐锚点)** | `text-audio-mureka-ai-mureka-v9` *(纯伴奏)* | 纯器乐前奏/主题动机生成干净纯粹、零人声伪影（兼容原声乐队、管弦、电子、爵士及民族配器） | 仅 `prompt` 可写；**可作为 `Suno V6 Inspo` 或 `Mureka V8` 的 100% 纯内生上游原创器乐动机发生器**！ |
+| **P1 (纯内生接力)** | `text-music-rhart-audio-suno-v6-inspo`<br>`audio-audio-mureka-ai-mureka-v8` | 接收同画布上游原创器乐动机连线，先行锁定调性色彩、核心配器音色与律动声场后再展开全曲演唱或续写 | **严禁上传原曲或本地分轨！** `Inspo` 的 `audioUrls` 仅靠 `canvas_edge_connect` 连线注入；**注意 Schema 差异**：`Inspo` 用 `version / audioWeight / weirdness / vocalGender="Male"|"Female"`，严禁套用 Custom 的 `duration / weirdnessConstraint / "m"|"f"`！ |
+| **P1/P2** | `text-music-bytedance-doubao-seed-audio-1.0`<br>`text-music-rhart-audio-suno-v6-mini-custom`<br>`text-music-rhart-audio-music-2.5` | `V6 Mini` 适合低成本快速探路；`Music 2.5` 咬字清晰但易把方括号长句唱出且默认码率偏低 | `Music 2.5` 的 `lyrics` 严禁放任何编曲提示，显式传最高可用字符串 `bitrate="256000", sampleRate="44100"`；统一进 `G0` 盲听检验 |
 
 ---
 

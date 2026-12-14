@@ -55,7 +55,7 @@ python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimod
 识别模态（`video` / `audio` / `music`）与评测模式（单作双盲对决 vs 多作语料库 `K 真 + 1 假` 图灵盲测），对照本 Worktree 下 [RH 全目录扩筛与纯内生多模型协作路由手册](./references/rh-multimodal-routing.md) 落盘 `workspace/rsi/best_practices_init.md`。
 
 ### Phase 2：原作只读解构（0 素材切片进入生成流 · 音乐模态强制纯人类听觉与音乐设计视角）
-- **音乐模态（100% 纯人类听觉与音乐人视角 · 严禁工程频谱应试化）**：**禁止**用频谱滚降斜率、频段分贝比等物理仪表数字指导音乐创作！Creator 必须像真人音乐制作人一样，仅凭真耳试听与词曲分析提炼四维音乐设计基因：① **旋律与调式色彩**（五声/七声调式走向、句幅呼吸、副歌记忆点 Hook 动机）；② **词风意象与平仄音韵**（句式长短错落、开口/穿鼻韵脚与汉语声调贴合度）；③ **编曲配器与段落呼吸**（前奏留白引子、主歌减法伴奏、预副歌铺垫、副歌织体绽放、器乐间奏对话、桥段收放与尾声余韵）；④ **唱腔演绎设计**（咬字气口、真假声过渡折音、和声层次与情感张力）。
+- **音乐模态（100% 纯人类听觉与跨流派通用音乐制作视角 · 严禁工程频谱应试化）**：**禁止**用频谱滚降斜率、频段分贝比等物理仪表数字指导音乐创作！Creator 必须像真人音乐制作人一样，仅凭真耳试听与乐理词曲分析提炼跨曲风通用的四维音乐设计基因：① **作曲调式与旋律动机**（调性/调式色彩、和声进行张力、主歌乐句呼吸与副歌记忆点 Hook 走向）；② **词作结构与声调韵律**（句式长短律动、韵脚开合度及语言声调/重音与旋律音高的自然咬合）；③ **编曲配器与声部动态对话**（前奏引子、主歌减法留白、预副歌能量铺垫、副歌织体绽放、器乐间奏应答对话、桥段对比收放与尾奏克制收束）；④ **人声/主奏演绎细节**（音色特质、起音咬字与呼吸气口、换声区真假声过渡方式、和声层次与情绪叙事张力）。
 - **视频 / 拟音模态**：提炼景别运镜节奏、施力-受力物理因果链、自然光影质感与空间声场层次。
 
 ### Phase 3：Codex Persistent Mode 三代理双环对抗与分支热进化
@@ -75,7 +75,7 @@ python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimod
    python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_blind_arena.py \
      meta-skill-evolve --round-id rsi_G{k} --workspace <WORKSPACE_ROOT>
    ```
-   仅在 `.skill_worktrees/aigc-reverse-forge`（`rsi/*` 分支）修补跨选题通用控制规律（严禁写入具体歌手名/曲名等单案专有名词），过 `validate-skill` 自动 commit 并置顶热注入下一轮 `creator-step`。
+   仅在 `.skill_worktrees/aigc-reverse-forge`（`rsi/*` 分支）修补**在所属细分 AIGC 赛道（如整个音乐赛道、整个视频赛道或整个配音赛道）跨流派/跨题材普遍成立的通用规律**（严禁写入单案歌手名、作品名，亦严禁把仅适用于单一窄流派/单一题材的配器或镜头定制特征固化进全局 Skill！），过 `validate-skill` 自动 commit 并置顶热注入下一轮 `creator-step`。
 
 ### Phase 4：通关放行、纯内生全图 DAG 校验与提示词终检
 达成决胜双盲胜出（或语料库连续 `N` 轮纯听觉图灵盲测 `100%` 零识破通关）后：
@@ -87,7 +87,7 @@ python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimod
 2. **强制收官动作 —— 推送 `rsi/*` 分支并向 GitHub 提交 PR，严禁尝试合并 `main`**：
    ```bash
    python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_blind_arena.py \
-     skill-vcs submit-pr --workspace <WORKSPACE_ROOT> \
-     --title "<提炼自本次逆向的通用控制升级摘要>" \
-     --rationale "<通用控制盲区根因、跨选题普适性证明与本场盲测通关实证>"
+     skill-vcs submit-pr --workspace <WORKSPACE_ROOT> --track <general|music|video|audio> \
+     --title "<所属细分 AIGC 赛道的通用控制升级摘要>" \
+     --rationale "<赛道级控制盲区根因、跨流派/跨题材泛化性自证（Counterfactual Test）与本场盲测通关实证>"
    ```

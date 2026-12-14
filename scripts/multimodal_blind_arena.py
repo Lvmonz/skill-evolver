@@ -576,7 +576,7 @@ def analyze_video_probes_and_macro(video_path: Path, label_title: str, out_png: 
                 boil_vals.append(float(np.std((hf1 - hf0)[smask])))
 
     cw = 320 if is_long else 360
-    zones = [("Subject/Fur 1:1", 380, 520), ("Props/AO/Rim 1:1", 360, 1080)] if is_long else [("Subject/Fur 1:1", 460, 520), ("Material/AO 1:1", 360, 1060), ("Shadow/Grain 1:1", 520, 1440)]
+    zones = [("Subject/Detail 1:1", 380, 520), ("Props/AO/Rim 1:1", 360, 1080)] if is_long else [("Subject/Detail 1:1", 460, 520), ("Material/AO 1:1", 360, 1060), ("Shadow/Grain 1:1", 520, 1440)]
     rows_img = []
     for z_name, x0, y0 in zones:
         cols_img = []
@@ -815,12 +815,12 @@ def build_judge_prompt(modality: str, ext: str, opt_s1: dict[str, Any], opt_s2: 
         modality_rubric = (
             f"当前模态为【音乐纯人类听觉盲评（100% Pure Human-Ear Blind Audition）】。完整听审 `Specimen_1.{ext}` 与 `Specimen_2.{ext}`（均已按单一固定线性增益对齐等响度，考场已彻底剥离一切频谱图与客观声学数字报表，严禁编写脚本算数字猜真假，必须 100% 凭人类听觉与资深音乐制作人耳朵评判！）。\n"
             "经 shell 回传 Base64 WAV 试听时，请用 `16 kHz 单声道 16 位`（每窗约 20 秒）从前奏、主歌、预副歌、副歌、间奏到尾声连续听完两首全曲，并用 `44.1 kHz 双声道 4 秒切片` 复听关键副歌与器乐段落。\n"
-            "五维纯音乐人听感标尺：\n"
-            "1) axis_1_deep_texture(25%): 乐器与人声音色自然温润度、原声木质腔体质感与混音空间层次（对比 AI 电子合成塑料感或声部糊成一团）；\n"
-            "2) axis_2_identity_world(20%): 歌手唱腔人格与气息统一性、调式和声色彩自洽度与音乐意境完整度；\n"
-            "3) axis_3_physics_dynamics(20%): 真乐器演奏微摇摆呼吸（Rubato/Groove）、拨弦擦弦换把细节、主歌减法留白到副歌绽放的音乐情绪起伏；\n"
-            "4) axis_4_structure_emotion(20%): 旋律线条流淌感与副歌 Hook 记忆点、前奏/间奏/桥段/尾奏的起承转合审美；\n"
-            "5) axis_5_sync_coherence(15%): 人声咬字气口灵气、真假声过渡自然度、汉语词曲平仄贴合度与器乐应答呼应（严查倒字吞字或误唱结构标签）。"
+            "五维纯音乐人听感标尺（跨全音乐流派通用）：\n"
+            "1) axis_1_deep_texture(25%): 乐器与人声音色自然温润度、发声材质真实感与录音室空间层次（对比 AI 合成塑料感或声部混浊粘连）；\n"
+            "2) axis_2_identity_world(20%): 演唱/主奏人格与气息统一性、调性和声色彩自洽度与作品美学完整度；\n"
+            "3) axis_3_physics_dynamics(20%): 真人乐手微时值呼吸律动（Micro-timing Groove）、演奏触弦/气息细节、主歌减法留白到副歌绽放的情绪起伏；\n"
+            "4) axis_4_structure_emotion(20%): 旋律动机流淌感与副歌 Hook 记忆点、前奏/间奏/桥段/尾奏的起承转合审美；\n"
+            "5) axis_5_sync_coherence(15%): 人声咬字气口自然度、换声区过渡平滑度、词曲重音/声调韵律贴合度与伴奏声部应答呼应（严查倒字吞字或误唱结构标签）。"
         )
     elif modality == "music":
         modality_rubric = (
@@ -1234,7 +1234,7 @@ def run_corpus_odd_one_out_pure_ear_turing(
             f"当前沙箱有 {total_slots} 首匿名歌曲：{slots_str}（均剥离一切元数据、按单一线性增益对齐等响度并统一编码；考场严禁使用时长、文件字节或编写 FFT/频谱统计脚本猜测真假，必须 100% 凭人类音乐听觉审听判断！）。\n"
             f"其中 **{real_per_round} 首是{style_hint}**，**1 首是由 AI 工作流从 0 到 1 原创生成的仿风格歌曲**。\n"
             "请用 `16 kHz 单声道 16 位 WAV`（每窗约 20 秒）连续完整试听每首歌的前奏、主歌、副歌、间奏与尾声，并对关键段落用 `44.1 kHz 双声道 4 秒切片` 复听音色与空间细节（全部听完才可将对应 `*_review_complete` 设为 `true`）。\n"
-            "纯粹从【人声唱腔气韵与咬字气口、旋律动机与词曲平仄贴合度、原声乐器编曲对话与段落呼吸、曲式收束克制感】四大音乐人维度挑出唯一 AI 作品（`suspected_ai_impostor`），并用纯音乐制作语言给出破绽与编曲/旋律/唱腔改进处方（严禁开分贝/斜率等工程参数处方）！"
+            "纯粹从【人声演绎人格与咬字气口换声自然度、旋律动机与词曲重音/声调韵律贴合度、乐器编曲声部对话与段落留白呼吸、曲式起承转合与收束审美】四大跨流派音乐人维度挑出唯一 AI 作品（`suspected_ai_impostor`），并用纯音乐制作语言给出破绽与编曲/旋律/演唱改进处方（严禁开分贝/斜率等工程参数处方）！"
         )
 
         ans_data: dict[str, Any] | None = None
@@ -1374,18 +1374,43 @@ def validate_skill_directory(skill_dir: Path, workspace_dir: Path | None = None)
                 errors.append(f"{rel} lost mandatory safety/control invariant token '{tok}'.")
 
     banned_asset_names: set[str] = set()
-    if workspace_dir and (workspace_dir / "output").exists():
-        for p in (workspace_dir / "output").iterdir():
-            if p.is_file():
-                stem_head = p.stem.split("_")[0].strip()
-                if len(stem_head) >= 4:
-                    banned_asset_names.add(stem_head)
-    for md_p in [skill_dir / "SKILL.md", *(skill_dir / "references").glob("*.md")]:
-        if md_p.exists():
-            content = md_p.read_text(encoding="utf-8")
-            for asset_tok in banned_asset_names:
+    if workspace_dir:
+        if (workspace_dir / "output").exists():
+            for p in (workspace_dir / "output").iterdir():
+                if p.is_file():
+                    stem_head = p.stem.split("_")[0].strip()
+                    if len(stem_head) >= 4:
+                        banned_asset_names.add(stem_head)
+        manifest_p = workspace_dir / "corpus" / "corpus_manifest.json"
+        if manifest_p.is_file():
+            try:
+                cm = json.loads(manifest_p.read_text(encoding="utf-8"))
+                for raw_tok in [cm.get("artist_focus", ""), *(t.get("title", "") for t in cm.get("tracks", [])), *(t.get("artist", "") for t in cm.get("tracks", []))]:
+                    clean_tok = str(raw_tok).strip()
+                    if len(clean_tok) >= 2:
+                        banned_asset_names.add(clean_tok)
+            except Exception:
+                pass
+        rsi_dir = workspace_dir / "workspace" / "rsi"
+        if rsi_dir.is_dir():
+            for gp in rsi_dir.rglob("genome_*.json"):
+                try:
+                    gd = json.loads(gp.read_text(encoding="utf-8"))
+                    for raw_t in (gd.get("title", ""), (gd.get("topic") or {}).get("title", "")):
+                        ct = str(raw_t).strip()
+                        if len(ct) >= 3:
+                            banned_asset_names.add(ct)
+                except Exception:
+                    pass
+    for check_p in [skill_dir / "SKILL.md", *(skill_dir / "references").glob("*.md"), *(skill_dir / "scripts").glob("*.py")]:
+        if check_p.exists():
+            content = check_p.read_text(encoding="utf-8")
+            for asset_tok in sorted(banned_asset_names):
                 if asset_tok in content:
-                    errors.append(f"{md_p.name} overfitted to current workspace asset name '{asset_tok}'. Keep Skill rules universal!")
+                    errors.append(
+                        f"{check_p.name} leaked task-specific artist/work token '{asset_tok}'. "
+                        "All Skill/PR evolutions MUST be track-wide generalizable across all genres/topics!"
+                    )
 
     for py_p in (skill_dir / "scripts").glob("*.py"):
         try:
@@ -1522,11 +1547,11 @@ def run_meta_skill_evolution(round_id: str, workspace_dir: Path, skill_dir: Path
         f"工作区路径：`{workspace_dir}`；本任务专属隔离 Git Worktree 技能分支路径：`{active_wt}`（分支 `{wt_info['branch_name']}`，严禁修改全局只读 main 目录！）。\n"
         "请严格执行以下复盘与分支内热进化任务：\n"
         "1. 审阅本轮工作区产出（`workspace/rsi/model_tournament_ledger.json`、本轮基因组与运行报告、`workspace/blind_eval/` 或 `workspace/turing_eval/` 下的盲听/盲评裁决），对照本 Worktree 中的技能文件。\n"
-        "2. 重点审计本轮是否暴露了【通用 SKILL 控制机制盲区】而非单曲/单片具体措辞问题：\n"
+        "2. 重点审计本轮是否暴露了【所属细分 AIGC 赛道（整个音乐赛道 / 整个视频赛道 / 整个配音赛道）跨流派普遍成立的通用控制盲区】：\n"
         "   - 是否有违背『第零铁律（严禁上传原素材照抄 / 严禁用相似度刷分 / 必须 100% 纯内生 0->1 工作流）』的苗头？\n"
-        "   - 音乐任务是否始终坚守『100% 纯人类听觉与音乐人创作视角（词曲旋律、调式和声、编曲配器对话、唱腔气口）』而非滑回工程频谱数字凑指标？\n"
-        "   - 是否发现了新的 `rhTV` 模型参数 Schema 陷阱、歌词栏指令误唱漏洞、或更优的多模型 0->1 异构协同规律？\n"
-        f"3. 若发现跨选题通用的控制优化点，仅在本任务专属 Worktree `{active_wt}` 中精炼编辑（严禁写入当前具体歌手名、歌名或单案词句！保持各文件 <=260 行！严禁执行 git push main！），并在修改后运行：\n"
+        "   - 音乐任务是否始终坚守『100% 纯人类听觉与跨流派音乐制作人视角（旋律调式、词曲韵律、编曲声部加减法对话、人声气口与换声过渡）』而非滑回工程频谱数字凑指标？\n"
+        "   - 是否发现了跨全赛道通用的 `rhTV` 模型 Schema 规律、歌词栏指令误唱防护、或更优的 0->1 异构协同范式？\n"
+        f"3. 【赛道级泛化硬铁律（Cross-Genre Counterfactual Test）】：写入 `{active_wt}` 并拟进 PR 的任何规则，在把当前任务换成同赛道截然不同的流派/题材（如音乐从国风换成摇滚/R&B/交响配乐；视频从萌宠换成真人悬疑短剧）时必须依然 100% 普适有效！严禁写入当前歌手名、作品名、单曲歌词，亦严禁把仅适用于单一窄流派的乐器/唱法/道具定制词写进全局 Skill（保持各文件 <=260 行，严禁 git push main）！修改后必须运行：\n"
         f"   `python3 {active_wt / 'scripts/multimodal_blind_arena.py'} validate-skill --skill-dir {active_wt} --workspace {workspace_dir}`\n"
         "   确认 100% 通过！"
     )
@@ -1610,7 +1635,7 @@ def run_creator_persistent_step(round_id: str, workspace_dir: Path, user_prompt:
         f"【本任务绑定隔离 Skill Worktree】：`{active_wt}`（分支 `{wt_info['branch_name']}`）。\n"
         "【第零铁律与纯感官创作硬约束】：1) 绝对禁止调用 `canvas_media_upload` 上传任何原参考音频/视频或本地分轨/截帧！"
         "整条 `rhTV` 工作流必须 100% 同画布纯文生 `0->1`，换题仅替换顶层 `topic` 文本；"
-        "2) 音乐任务必须 100% 站在人类音乐制作人与听众视角（旋律动机、五声/和声调式、词曲平仄韵脚、主副歌乐器编配对话与人声气口折音）创作与迭代，严禁堆砌工程频谱分贝参数！\n\n"
+        "2) 音乐任务必须 100% 站在人类音乐制作人与听众视角（旋律动机、调性和声色彩、词曲重音与韵律、主副歌声部编配对话与人声气口换声）创作与迭代，严禁堆砌工程频谱分贝参数！\n\n"
     )
     full_prompt = f"{hot_prefix}{doctrine_reminder}{user_prompt}"
     out_md = rsi_dir / f"creator_step_{round_id}.md"
@@ -1720,8 +1745,9 @@ def main() -> None:
     v_boot.add_argument("--task-slug", default=None)
     v_boot.add_argument("--no-rebase", action="store_true")
 
-    v_pr = vcs_sub.add_parser("submit-pr", aliases=["submit-mr"], help="Phase 5: Push isolated rsi/* branch and submit Pull Request for the human owner")
+    v_pr = vcs_sub.add_parser("submit-pr", aliases=["submit-mr"], help="Phase 5: Push isolated rsi/* branch and submit track-generalized Pull Request")
     v_pr.add_argument("--workspace", type=Path, default=Path.cwd())
+    v_pr.add_argument("--track", choices=["general", "music", "video", "audio"], default="general", help="AIGC sub-track scope across which this PR must universally generalize")
     v_pr.add_argument("--title", required=True)
     v_pr.add_argument("--rationale", required=True)
     v_pr.add_argument("--dry-run", action="store_true")
@@ -1834,7 +1860,7 @@ def main() -> None:
             out = bootstrap_worktree(args.workspace.resolve(), task_slug=args.task_slug, sync_rebase=not args.no_rebase)
         elif args.vcs_cmd in ("submit-pr", "submit-mr"):
             out = submit_pull_request(
-                args.workspace.resolve(), validate_skill_directory, args.title, args.rationale, dry_run=args.dry_run
+                args.workspace.resolve(), validate_skill_directory, args.title, args.rationale, dry_run=args.dry_run, track_scope=args.track
             )
         elif args.vcs_cmd in ("list-prs", "list-mrs"):
             out = list_pull_requests(args.status)
