@@ -1013,6 +1013,9 @@ def run_director_odd_one_out_judge(
     else:
         raise ValueError(f"Unsupported judge_cli: {judge_cli}")
 
+    if style_brief:
+        # Audit what the judges saw. The verdict is written outside both judge rooms.
+        verdict["judge_style_brief"] = style_brief
     out_verdict_path.parent.mkdir(parents=True, exist_ok=True)
     out_verdict_path.write_text(json.dumps(verdict, ensure_ascii=False, indent=2), encoding="utf-8")
     return verdict
@@ -2183,7 +2186,8 @@ def run_meta_skill_evolution(
         "逐节报告证据、结论、改动与未验证项。\n"
         "1. 对照实际版本和后续结果，区分未加载、相互覆盖、局部有效与证据不足。先清理或合并失效补丁。\n"
         "2. 定位到具体文件。通用评审与路由归元 Skill，领域表达和主控提示归创作 Skill，连线与预算归规范或编译器。\n"
-        "3. 换题、换主体、换环境核对机制。在原章节内提炼原则，禁止把单案对象、示范句或原始评语写进任何提示和规则。\n"
+        "3. 换题、换主体、换环境核对机制。品质意见先对照同票对原作的评述与开发语料，原作普遍具备的特征按流派惯例处理。"
+        "在原章节内提炼原则，禁止把单案对象、示范句或原始评语写进任何提示和规则。\n"
         "4. 通读所有改动文件，核查组装后的主控提示、重试、先验和热更新。删去重复、冲突与词频配额，回归既有工程契约。\n"
         "5. 修改后运行下列命令并核实 `[META-SKILL INTEGRITY GATE PASSED]`。静态通过不能代替实作品质复验。\n"
         f"`python3 {active_wt / 'scripts/multimodal_blind_arena.py'} validate-skill --skill-dir {active_wt} --workspace {workspace_dir} --check-related-skills`"
