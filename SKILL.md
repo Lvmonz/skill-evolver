@@ -78,8 +78,8 @@ python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimod
 严格遵守 [Codex Persistent 三代理协议](./references/codex-dual-subagent-prompts.md)：
 
 1. **内环 · `Creator Persistent Agent`（全模型广筛 → RSI 收敛与异构协作 → 单点打穿）**：
-   - **`G0` 全可用模型扩筛**：调用 `mcp__rhTV__canvas_model_search(type=..., all=true)` 拉取账号全部 `available=true` 异构模型家族，按 `P0 / P1 / P2` 写入 `workspace/rsi/model_tournament_ledger.json`；用统一的模型无关物理基因组 `genome_G0.json`（过 `validate-prompts`）在代表性魔鬼切片或省流全曲档上最大化广谱实测；
-   - **前置硬规格秒杀门（`pre-veto`）**：每个候选产出后先跑 `pre-veto`，凡时长偏差 `> 15%`、真峰值削波 `> 0.08%`、音乐砖墙动态塌陷（`Crest < 9.5 dB`）的模型直接打入 `ELIMINATED_PERMANENTLY`；
+   - **`G0` 全可用模型扩筛**：分页拉全 `mcp__rhTV__canvas_model_search(type=..., all=true)` 的 `available=true` 型号，按家族和 `P0 / P1 / P2` 登记到 `workspace/rsi/model_tournament_ledger.json`。用通过 `validate-prompts` 的 `genome_G0.json` 做同条件打样，优先补测尚未覆盖的家族，同族变体只计一次。
+   - **前置检查（`pre-veto`）**：先核对原生输出，再验送评文件和内嵌原声。时长偏差 `>15%`、任一声道近满幅采样（绝对值 ≥ 0.985）占比 `>0.08%` 或音乐峰均比 `<9.5 dB` 触发淘汰。真峰值另记。文件指纹或资格冲突先复核，禁止覆盖旧片或恢复 `ELIMINATED_PERMANENTLY`。
    - **`G1..G_win` 连续减半、纯内生异构协作与冠军深挖**：经 `multi-blind-rank` 每轮淘汰后 `50%` 模型，根据单科长板在 `rhTV` 个人积分通道（`billingScope: {type: "personal"}`，核验仅扣 `remainPoint` 且 `remainMoney` 零消耗）组建 **`100% 0→1` 异构多模型协作 DAG**；收敛至唯一冠军拓扑后精调专属方言与原生旋钮、定点重跑短板节点，保持 `1.0x` 硬切与单一固定线性增益（视频/音频 `-18 LUFS`，音乐 `-14 LUFS`）直至赢得双盲对抗。
 
 2. **内环 · `Ephemeral Blind Judge Subagents`（零记忆双盲品质对抗）**：
@@ -94,7 +94,7 @@ python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimod
    - 持久态 `Meta-Skill Subagent` 仅在 `<WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge`（`rsi/*` 分支）内修补暴露的通用 Skill 控制漏洞 → 过 `validate-skill` 元门禁（失败自动 `git checkout` 回滚）→ **自动在 `rsi/*` 分支 Commit 并推送至 GitHub `origin/rsi/*`** → 下一轮 `creator-step` 自动置顶热注入该分支最新 Diff，**本任务立刻享受新 Skill，同时绝不干扰其他并发 Agent**！
 
 ### Phase 4：双盲胜出放行、纯内生画布校验与提示词六大标准终检
-达成 `gate1_hard_veto.passed == true` 且 `debiased_overall_gsb` 为 `REMAKE_BETTER / TIE / REMAKE_EDGE_OR_TIE` 时：
+全片两序均无硬否决（`gate1_hard_veto.passed == true`）、无待复核项，且 `debiased_overall_gsb` 为 `REMAKE_BETTER / TIE / REMAKE_EDGE_OR_TIE` 时才放行。切片晋级不能替代全片裁决。
 1. 运行 `validate-prompts <final_genome.json>` 校验 [工业级提示词标准](./references/industrial-prompt-standard.md)；
 2. 运行 `validate-canvas <exported_canvas.json>` 硬校验画布 **0 外部原素材上传节点、100% 纯内生 `0→1` 闭环**。
 

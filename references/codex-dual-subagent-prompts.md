@@ -34,7 +34,7 @@ python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_
    - 调用 `mcp__rhTV__canvas_model_search(type=..., all=true)` 枚举全部 `available=true` 的异构模型家族，按 `P0 / P1 / P2` 优先级全量写入 `workspace/rsi/model_tournament_ledger.json`；
    - 审看/聆听原作提取**可迁移物理/声学与结构配方**（**严禁照搬原作像素、干声分轨或受版权保护的原词原旋律，严禁向 `rhTV` 上传任何原素材及其衍生切片！**）；
    - 构建不绑定单一模型私有黑话的通用基因组 `genome_G0.json`（必过 `validate-prompts`），在魔鬼测试切片（Canary Anchor）或省流全曲档上对池内各异构模型家族尽可能广泛地并行打样；
-   - 每个产出先跑 `multimodal_blind_arena.py pre-veto` 硬规格淘汰器（直接秒杀时长缩水 `>15%`、破音削波、动态砖墙压扁的残次模型），存活候选送入 `multi-blind-rank`。
+   - `pre-veto` 与 `multi-blind-rank` 共用 `--ledger`。账本可用 `candidate_manifest` 指向清单，在 `candidates` 按 `model_code` 绑定 `path / sha256 / eligible_for_blind_rank`。重剪另存并重验。基因组、首帧或剪点不同的旧片仅作对照，静音与音画同出分池。
 
 2. **`G1..G_m` · 基于双盲 RSI 缩小模型范围与 `0→1` 异构多模型协同态（Successive Halving & Pure 0→1 Collaboration）**：
    - 依据评委盲评排名与单科专长 `specialty_tags`，每轮将后 `50%` 弱势模型标记为 `ELIMINATED_PERMANENTLY`；
@@ -53,7 +53,7 @@ python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_
 
 - **五维权重（`1.0~5.0` 分）**：`axis_1_deep_texture (25% 光学/声学材质真实度与模拟滚降)`、`axis_2_identity_world (20% 角色/声线与空间调性恒定)`、`axis_3_physics_dynamics (20% 物理因果/演奏微律动与 Crest 动态起伏)`、`axis_4_structure_emotion (20% 叙事钩子/多幕曲式呼吸与感染力)`、`axis_5_sync_coherence (15% 瞬态同步/咬字清晰度与声场融合)`。
 - **多候选赛马附加裁决（`multi-blind-rank`）**：对匿名候选集给出去偏总分排名、淘汰名单（`ELIMINATE`）、单科长板标签（`specialty_tags`）及**纯内生异构协作组队处方（`collaboration_prescription`）**。
-- **对抗通关判据（Exit Criteria）**：正反双考场 `gate1_hard_veto.passed == true`，且 `debiased_overall_gsb` 达到 **`"REMAKE_BETTER"`**、**`"TIE"`** 或 **`"REMAKE_EDGE_OR_TIE"`**（或复刻品五维加权分 `>= 4.10/5.0`、单轴 `>= 3.80` 且与原作分差 `<= 0.40`）。
+- **先判资格再排名**。两序均否决则淘汰。单序否决或偏好相反（`SPLIT_DECISION`）进入 `review_required`，暂停晋级和减半。独立复核、记录结论并更新待复核状态后再参赛。仅双序均判同档才记 `TIE`。全片依照 `SKILL.md` 的 Phase 4 放行。
 
 ---
 

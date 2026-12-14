@@ -8,14 +8,14 @@
 
 ### 1. 纯内生 `0→1` 拓扑红线（严禁上传外部原素材）
 - **禁用外部参考上传**：在逆向工作流中**绝对禁止**使用 `canvas_media_upload` 上传原参考片、原音频或本地分离出的分轨/截帧去喂给下游节点！
-- **多模型参考槽的唯一合法接法**：凡带有图片/音频输入槽的生成节点（如 `image-image-*`、`start-video-*`、`text-music-rhart-audio-suno-v6-inspo`、`audio-audio-mureka-ai-mureka-v8`、`audio-audio-rhart-audio-voice-clone`），其输入媒体**必须 100% 来自同一画布内上游纯文生节点（`Text-to-X`）通过 `canvas_edge_connect` 连线传入的原生生成产物**，保证整条工作流仅输入新选题文本即可从 0 到 1 独立运行。
+- **媒体只走同画布连线**。创建时用 `inputs.add`，已有节点用 `canvas_edge_connect`。导出完整节点和边，从每个媒体槽回溯至纯文生起点。生成结果 URL 只供核验，禁止回填参数、下载切片后重传或用空上传节点占位。
 
 ### 2. 三阶漏斗扩筛与收敛机制（`model_tournament_ledger.json`）
-1. **`G0` 全可用家族动态入池**：调用 `canvas_model_search(type=<"video"|"audio">, all=true)` 获取当前账号全部 `available=true` 模型，合并同代冗余小版本后，将**所有异构模型家族**按 `P0（旗舰主力）/ P1（异构专长挑战者）/ P2（高速打样或专项辅助）` 全量注册入账本，在代表性魔鬼切片（Canary Anchor）或省流全曲档上用**同一套模型无关基础物理基因组**最大化首轮实测覆盖。
-2. **硬规格前置淘汰 + `Successive Halving` 连续减半**：每轮先过 `pre-veto` 秒杀残次模型（时长误差 `>15%`、破音削波、动态砖墙压扁），再经 `multi-blind-rank` 隔离评委真耳/原寸盲评，**每轮淘汰后 `50%` 模型**，同时提取存活模型的单科专长 `specialty_tags`。
+1. **`G0` 按家族扩筛**。按所需模态分页调用 `canvas_model_search(type=..., all=true)`，核对总数和目录版本。逐个 `model_code` 登记可用型号，区分入账、查参、实测和过门。先让适配的 P0/P1 家族各出一个代表，再测同族变体。记录未测原因，未测不淘汰。
+2. **先验规格再减半**。有明确编码规格时，在账本对应型号的 `min_stream_bps` 按 `audio / video` 填写最低比特率（bit/s）。`pre-veto` 拦截低于约定值的轨道，缺读数先复核。无约定时保留实测值，结合盲评确认压缩损伤。`multi-blind-rank` 只对合格候选减半。
 3. **`G1+` 异构多模型协作 DAG vs 冠军单点深挖**：
    - **纵向分层接力（Pipeline Relay）**：上游专长模型文生干净锚点（定妆/母板/纯器乐动机/合成音色卡）→ 下游旗舰模型渲染主干 → 后置原生超分节点提清；
-   - **横向分段专精（Segment Specialist）**：常规固定/铺垫段路由给高性价比优胜模型，复杂物理交互/戏腔爆发高潮段路由给高上限旗舰优胜模型，`1.0x` 硬切总装；
+   - **横向分段专精**。同一内生首帧分叉给不同家族，固定口令、剪点和声轨要求。分段接力时由下一镜继承上镜结束的支撑、遮挡、物料余量与环境底声，复查遮挡解除和接触起音后再 `1.0x` 硬切。
    - 收敛至唯一胜出拓扑后，在 `G2+` 锁定模型池，集中火力微调该模型专属提示词方言与原生控制旋钮直至赢得双盲对抗。
 
 ---
@@ -29,10 +29,13 @@
 
 ### 2. `Stage 4` 视频生成家族广筛池（G0 魔鬼锚点镜并行赛马 → G1 按专长分镜协同）
 
+打样前用 `canvas_model_get` 核对当前 `mode` 与 `schema.properties`。首帧槽可能叫 `firstFrameUrl / firstImageUrl / imageUrl`，`required + readOnly` 由连线满足。逐型号核对时长类型、范围和步长，分辨率枚举区分大小写。原声开关可能为 `audio / sound / generateAudio / generateAudioSwitch` 或 `audioMode=native`。缺字段标为未知，首单实测画幅和声轨。
+
 | 优先级 | `rhTV` `modelCode`（动态以 `canvas_model_search` 为准） | 核心专长画像（`specialty_tags`） | 协同分工定位 |
 | :--- | :--- | :--- | :--- |
 | **P0** | `start-video-seedance-2.5-token` | 多主体复杂流体/刚体碰撞因果链闭合度极强，原生立体声同步 | 复杂物理高潮镜 / 多动作转折核心镜主力 |
 | **P0** | `start-video-rhart-video-minimax-h3-rh-enhanced-i2va` | 生物微表情灵动、原生环境音与声音基因细腻，支持精确积分预估 | 戏剧反应镜 / 微表情特写镜主力挑战者 |
+| **P1** | `start-video-alibaba-wan-3.0-image-to-video` | 材质与叙事候选，重点复核遮挡恢复和声画同步 | 用同源首帧并测，核对 `resolution="720P"`、字符串 `duration`、布尔 `audio` |
 | **P1** | `start-video-skling-v4` / `multimodal-video-kling-v4-omni-video` | 真人唇形咬合、大动态运镜与 `3s` 短镜快切精准度高 | 快切动作镜 / 真人叙事备选挑战者 |
 | **P1** | `start-video-seedance-2.5-flash-token` | 同源 Seedance 物理底座，单价约正代 `1/3`，原生带去水印与音频 | `G0` 广筛探路 & 导出生产流中的常规固定机位省流主力 |
 | **P2 (后置)** | `video-hd-rhart-video-rh-upscale-enhance-frame` | `kind="VIDEO_HD"` 原生超分提清 | 先在 `720p/768p` 完成 RSI 进化定剪，仅对终选片段超分至 `1080p` |
