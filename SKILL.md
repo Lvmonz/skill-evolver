@@ -83,7 +83,7 @@ python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimod
    - **`G1..G_win` 连续减半、纯内生异构协作与冠军深挖**：经 `multi-blind-rank` 每轮淘汰后 `50%` 模型，根据单科长板在 `rhTV` 个人积分通道（`billingScope: {type: "personal"}`，核验仅扣 `remainPoint` 且 `remainMoney` 零消耗）组建 **`100% 0→1` 异构多模型协作 DAG**；收敛至唯一冠军拓扑后精调专属方言与原生旋钮、定点重跑短板节点，保持 `1.0x` 硬切与单一固定线性增益（视频/音频 `-18 LUFS`，音乐 `-14 LUFS`）直至赢得双盲对抗。
 
 2. **内环 · `Ephemeral Blind Judge Subagents`（零记忆双盲品质对抗）**：
-   - 扩筛用 `multi-blind-rank`，决胜用 `blind-judge`。两份作品各保留全长，正反序评委均须完整审听或审看。缺评不排名，硬否决有分歧先复核，胜负票对冲不算平局。
+   - 扩筛用 `multi-blind-rank --ledger`，决胜用 `blind-judge`。正反序均须匿名、全长审听或审看。漏评或泄露身份须重评，硬否决有分歧先复核，胜负票对冲不算平局。放行前用评审时的脚本执行 `blind-judge --verify-only`。
 
 3. **外环 · `Persistent Meta-Skill Subagent`（每轮在本任务 Worktree 分支内复盘热进化并即时生效）**：
    - **每轮 `G_k` 盲评结束后必跑**：
@@ -94,7 +94,7 @@ python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimod
    - 持久态 `Meta-Skill Subagent` 仅在 `<WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge`（`rsi/*` 分支）内修补暴露的通用 Skill 控制漏洞 → 过 `validate-skill` 元门禁（失败自动 `git checkout` 回滚）→ **自动在 `rsi/*` 分支 Commit 并推送至 GitHub `origin/rsi/*`** → 下一轮 `creator-step` 自动置顶热注入该分支最新 Diff，**本任务立刻享受新 Skill，同时绝不干扰其他并发 Agent**！
 
 ### Phase 4：双盲胜出放行、纯内生画布校验与提示词六大标准终检
-仅在双场有效、`gate1_hard_veto.passed == true` 且 `debiased_overall_gsb` 为 `REMAKE_BETTER / TIE / REMAKE_EDGE_OR_TIE` 时放行。
+仅在双场有效、离线核验通过、`gate1_hard_veto.passed == true` 且 `debiased_overall_gsb` 为 `REMAKE_BETTER / TIE / REMAKE_EDGE_OR_TIE` 时放行。
 1. 运行 `validate-prompts <final_genome.json>` 校验 [工业级提示词标准](./references/industrial-prompt-standard.md)；
 2. 运行 `validate-canvas <exported_canvas.json>` 硬校验画布 **0 外部原素材上传节点、100% 纯内生 `0→1` 闭环**。
 

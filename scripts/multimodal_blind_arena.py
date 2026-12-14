@@ -119,6 +119,11 @@ MEDIA_LITERAL = re.compile(
     r"(?:https?|file|blob)://|data:(?:audio|image|video)/|(?:canvas_media_upload|upload_media|ref_anchor|"
     r"stems_demucs|/project/plugin/transfer|原曲参考锚点)|\.(?:wav|mp3|flac|aac|m4a|mp4|mov|webm|jpe?g|png|webp)\b", re.I)
 SECTION_TAG = re.compile(r"\[(?:intro|verse|pre-chorus|chorus|bridge|interlude|outro)(?: \d+)?\]", re.I)
+# Only guard known cross-mode mixups. Check the full writable schema live before submission.
+SUNO_MODE_GUARDS = {
+    "text-music-rhart-audio-suno-v6-custom": ({"weirdness", "audioWeight", "version"}, (None, "m", "f")),
+    "text-music-rhart-audio-suno-v6-inspo": ({"weirdnessConstraint", "duration", "make_instrumental"}, (None, "Male", "Female")),
+}
 
 
 def has_media_literal(value: Any, canvas_id: str | None = None) -> bool:
@@ -165,12 +170,38 @@ def validate_genome_dict(genome: dict[str, Any]) -> list[str]:
         errors.append("genes must contain non-empty 'shots' (video) or 'segments' (audio/music).")
 
     if modality == "music":
-        model = str(genome.get("model_code") or payload.get("modelCode") or "")
-        dialect = re.fullmatch(r"(?:rsi_)?G[1-9]\d*", str(genome.get("round_id"))) and "-suno-v6-" in model
+        model = str(genome.get("model_code") or payload.get("modelCode") or payload.get("model_code") or "")
+        variants = payload.get("variants", {"compiled": {"model_code": model, "params": payload.get("params", {})}})
+        if not isinstance(variants, dict) or not variants or not all(isinstance(v, dict) for v in variants.values()):
+            return errors + ["compiled_rhtv_payload.variants must map route names to objects"]
+        texts, models = [], set()
+        for slot, variant in variants.items():
+            code = variant.get("model_code") or variant.get("modelCode") or ""
+            params = variant.get("params")
+            if not isinstance(params, dict) or not isinstance(code, str) or ("variants" in payload and not code.strip()):
+                errors.append(f"{slot}: each variant requires its own model_code and params object")
+                continue
+            models.add(code)
+            fields = {**payload, **params}
+            if code in SUNO_MODE_GUARDS:
+                foreign, genders = SUNO_MODE_GUARDS[code]
+                wrong = foreign.intersection(fields)
+                if fields.get("vocalGender") not in genders:
+                    wrong.add("vocalGender")
+                if wrong:
+                    errors.append(f"{slot}: incompatible {sorted(wrong)} for {code}. Check the live schema.")
+            for key in ("tags", "instrumental_prompt"):
+                if params.get(key):
+                    pos_entries.append((f"{slot}.{key}", str(params[key])))
+            texts.extend(fields.get(k, "") for k in ("structured_lyrics_prompt", "lyrics"))
+            if "-suno-" in code or (fields.get("tags") and "lyrics" not in fields):
+                texts.append(fields.get("prompt", ""))
+            elif fields.get("prompt"):
+                pos_entries.append((f"{slot}.prompt", str(fields["prompt"])))
+        dialect = (invariants.get("inline_cues_verified") is True and models == {model}
+                   and model.startswith("text-music-rhart-audio-suno-v6-")
+                   and re.fullmatch(r"(?:rsi_)?G[1-9]\d*", str(genome.get("round_id"))))
         if not dialect:
-            texts = [payload.get(k, "") for k in ("structured_lyrics_prompt", "lyrics")]
-            if payload.get("tags"):
-                texts.append(payload.get("prompt", ""))  # Suno uses prompt for lyrics.
             for segment in units.values():
                 texts.append(segment.get("tag", ""))
                 lines = segment.get("lyrics") or []
@@ -668,9 +699,10 @@ JUDGE_SCHEMA = _required_fields({
 def _check_review(review: dict[str, Any]) -> None:
     if not isinstance(review, dict) or not set(JUDGE_SCHEMA["required"]) <= review.keys():
         raise ValueError("Incomplete judge response")
-    if re.search(r"占位分?|暂评|未返回可听|无法.{0,8}(?:听审|听评|聆听|审看)|probe.only|placeholder",
+    if re.search(r"占位分?|暂评|未返回可听|(?:无法|未完整).{0,8}(?:听审|听评|聆听|审看)|"
+                 r"(?:仅|只)(?:抽听|抽样试听|听了?片段|看了?探针)|probe.only|sample.only|placeholder",
                  review["probe_warmup_diagnosis"], re.I):
-        raise ValueError("Probe-only assessment cannot enter blind ranking")
+        raise ValueError("Partial or probe-only assessment cannot enter blind ranking")
     for n in (1, 2):
         if review[f"specimen_{n}_review_complete"] is not True:
             raise ValueError("Both specimens require complete sensory review")
@@ -716,6 +748,12 @@ def build_judge_prompt(modality: str, ext: str, opt_s1: dict[str, Any], opt_s2: 
             "5) axis_5_sync_coherence(15%): 咬字、词曲重音、伴奏呼应。核听是否误唱制作指令，分段区分局部限频与持续劣化。"
         ),
     }[modality]
+    if modality in ("music", "audio"):
+        modality_rubric += (
+            "\n经 shell 回传 Base64 WAV 时，建议用 16 kHz 单声道 16 位、每窗约 20 秒，单次低于 1 MB。"
+            "两份各从头连续听完，末窗不足也要听，禁止抽听代替全听。"
+            "判断 8 kHz 以上细节或立体声须结合探针，从两份试听文件按 44.1 kHz 双声道复听对应短窗（16 位每窗至多 4 秒）。"
+        )
 
     return (
         "你是物理隔离双盲考场中的顶尖品控总监（评委 Subagent）。不要读取任何外部本地 SKILL 文件。\n"
@@ -732,10 +770,12 @@ def build_judge_prompt(modality: str, ext: str, opt_s1: dict[str, Any], opt_s2: 
     )
 
 
-def _isolated_judge_codex_cmd(room_dir: Path, images: list[Path], schema_p: Path, out_json: Path, prompt: str) -> list[str]:
+def _isolated_judge_codex_cmd(room_dir: Path, images: list[Path], schema_p: Path, out_json: Path,
+                              prompt: str, modality: str) -> list[str]:
+    effort = "medium" if modality in ("music", "audio") else "high"
     cmd = [
         CODEX_BIN, "exec", "-m", "gpt-6.3-astra",
-        "-c", 'model_reasoning_effort="high"',
+        "-c", f'model_reasoning_effort="{effort}"',
         "--enable", "file_backed_tool_audio",
         "-c", 'approval_policy="never"',
         "--ephemeral", "--skip-git-repo-check", "-s", "read-only",
@@ -777,9 +817,11 @@ def run_single_judge_room(
                     os.utime(dst, (1765600000, 1765600000))
             schema, answer = room / "schema.json", room / "answer.json"
             schema.write_text(json.dumps(JUDGE_SCHEMA), encoding="utf-8")
-            cmd = _isolated_judge_codex_cmd(room, probes, schema, answer, prompt)
+            cmd = _isolated_judge_codex_cmd(room, probes, schema, answer, prompt, modality)
             try:
-                with subprocess.Popen(cmd, cwd=room, start_new_session=True, stdout=subprocess.DEVNULL) as proc:
+                # Tool traces may contain the entire Base64 audition. Read only the private JSON answer.
+                with subprocess.Popen(cmd, cwd=room, start_new_session=True,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
                     try:
                         status = proc.wait(timeout=timeout)
                     except subprocess.TimeoutExpired:
@@ -823,22 +865,25 @@ def combine_votes(v1: str, v2: str) -> str:
     return "ORIGINAL_EDGE_OR_TIE"
 
 
+def _file_digest(path: Path) -> bytes:
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").digest()
+
+
 def _pair_digest(paths: list[Path], settings: tuple) -> str:
     digest = hashlib.sha256(json.dumps(settings, sort_keys=True).encode())
     for path in paths:
-        with path.open("rb") as f:
-            digest.update(hashlib.file_digest(f, "sha256").digest())
+        digest.update(_file_digest(path))
     return digest.hexdigest()
 
 
 def run_blind_arena(modality: str, ref_path: Path, cand_path: Path, round_id: str, out_dir: Path,
-                    min_mp3_kbps: int = 0, resume: bool = False) -> dict[str, Any]:
-    out_dir.mkdir(parents=True, exist_ok=True)
+                    min_mp3_kbps: int = 0, resume: bool = False, verify_only: bool = False) -> dict[str, Any]:
     verdict_p = out_dir / "blind_arena_verdict.json"
     order1, order2 = out_dir / "judge_order1_ref_first.json", out_dir / "judge_order2_cand_first.json"
     settings = (round_id, modality, min_mp3_kbps)
     paths = [Path(__file__), ref_path, cand_path, order1, order2]
-    if resume and verdict_p.is_file() and all(p.is_file() for p in paths):
+    if (resume or verify_only) and verdict_p.is_file() and all(p.is_file() for p in paths):
         try:
             cached = json.loads(verdict_p.read_text(encoding="utf-8"))
             key = cached.pop("cache_key")
@@ -846,7 +891,10 @@ def run_blind_arena(modality: str, ref_path: Path, cand_path: Path, round_id: st
                 return dict(cached, cache_key=key)
         except (KeyError, TypeError, ValueError, AttributeError):
             pass  # Incomplete, outdated or corrupt result. Never trust the folder name alone.
+    if verify_only:
+        raise ValueError("Unverified blind verdict: check judging script, original inputs, settings and both orders")
 
+    out_dir.mkdir(parents=True, exist_ok=True)
     pre_veto = run_pre_arena_hard_spec_veto(modality, ref_path, cand_path, min_mp3_kbps=min_mp3_kbps,
                                              prepared_dir=out_dir)
     if not pre_veto["passed"]:
@@ -961,6 +1009,13 @@ def run_multi_blind_tournament(
     folders = [re.sub(r"[^A-Za-z0-9_.-]+", "_", mc) for mc, _ in cand_pairs]
     if len(set(folders)) != len(folders) or any(s in ("", ".", "..") for s in folders):
         raise ValueError("Candidate IDs must resolve to distinct subdirectories")
+    if ledger_path and ledger_path.is_file():
+        candidates = dict(cand_pairs)
+        for entry in json.loads(ledger_path.read_text(encoding="utf-8")).get("candidate_pool", []):
+            code = entry.get("model_code")
+            expected = entry.get(round_id, {}).get("raw_sha256")
+            if code in candidates and expected and _file_digest(candidates[code]).hex() != expected:
+                raise ValueError(f"{code}: supply the native download matching the round ledger, before gain or transcoding")
     # One pair at a time. Do not halve or mutate the ledger until both rooms of every pair are valid.
     for (model_code, cpath), folder in zip(cand_pairs, folders):
         verdict = run_blind_arena(modality, ref_path, cpath, f"{round_id}_{model_code}", out_dir / folder,
@@ -1159,7 +1214,8 @@ def _compute_skill_diff(before_map: dict[str, str], skill_dir: Path) -> str:
         cur_p = skill_dir / rel
         new_txt = cur_p.read_text(encoding="utf-8") if cur_p.exists() else ""
         if old_txt != new_txt:
-            ud = list(difflib.unified_diff(old_txt.splitlines(), new_txt.splitlines(), fromfile=f"a/{rel}", tofile=f"b/{rel}", lineterm=""))
+            ud = difflib.unified_diff(old_txt.splitlines(), new_txt.splitlines(), fromfile=f"a/{rel}",
+                                      tofile=f"b/{rel}", n=0, lineterm="")
             diffs.append("\n".join(ud))
     return "\n\n".join(diffs).strip()
 
@@ -1293,11 +1349,14 @@ def run_meta_skill_evolution(round_id: str, workspace_dir: Path, skill_dir: Path
     hot_delta_path = rsi_dir / "hot_reload_skill_delta_latest.md"
     round_delta_path = rsi_dir / f"hot_reload_skill_delta_{round_id}.md"
     if diff_txt:
+        # Never cut through a rule or hide the last changed file in a large hot reload.
+        preview = diff_txt if len(diff_txt) <= 12000 else "\n".join(
+            line for line in diff_txt.splitlines() if line.startswith("+++ b/"))
         delta_doc = (
             f"# 🔥 Hot-Reloaded Skill Evolution Delta (Worktree Branch `{wt_info['branch_name']}` · Commit `{commit_info.get('commit_sha', 'local')[:8]}` after `{round_id}`)\n"
             f"Meta-Skill Persistent Session `{sid}` updated your isolated task worktree `{active_wt}`. "
             "You MUST re-read any modified Skill/reference files from YOUR task worktree below and enforce these upgraded rules immediately:\n\n"
-            f"```diff\n{diff_txt[:12000]}\n```\n"
+            f"```diff\n{preview}\n```\n"
         )
         hot_delta_path.write_text(delta_doc, encoding="utf-8")
         round_delta_path.write_text(delta_doc, encoding="utf-8")
@@ -1406,6 +1465,8 @@ def main() -> None:
     p_jud.add_argument("--cand", type=Path, required=True)
     p_jud.add_argument("--round-id", default=f"round_{uuid.uuid4().hex[:6]}")
     p_jud.add_argument("--out-dir", type=Path, default=None)
+    p_jud.add_argument("--verify-only", action="store_true",
+                       help="Verify an existing pair offline without writes or new judges. Exit 0 only for a verified pass.")
     for command in (p_veto, p_multi, p_jud):
         command.add_argument("--min-mp3-kbps", type=int, default=0,
                              help="Enforce the selected native MP3 tier on original downloads before WAV conversion")
@@ -1493,10 +1554,13 @@ def main() -> None:
 
     elif args.cmd == "blind-judge":
         out_d = args.out_dir or (Path.cwd() / "workspace" / "blind_eval" / args.round_id)
-        verdict = run_blind_arena(args.modality, args.ref.resolve(), args.cand.resolve(), args.round_id, out_d.resolve(),
-                                  min_mp3_kbps=args.min_mp3_kbps)
+        try:
+            verdict = run_blind_arena(args.modality, args.ref.resolve(), args.cand.resolve(), args.round_id, out_d.resolve(),
+                                      min_mp3_kbps=args.min_mp3_kbps, verify_only=args.verify_only)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from None
         print(json.dumps(verdict, ensure_ascii=False, indent=2))
-        if not verdict["pre_arena_hard_spec_veto"]["passed"]:
+        if not verdict["pre_arena_hard_spec_veto"]["passed"] or (args.verify_only and not verdict["final_passed"]):
             sys.exit(1)
 
     elif args.cmd == "validate-skill":
