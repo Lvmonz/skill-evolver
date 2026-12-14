@@ -428,19 +428,17 @@ def analyze_video_probes_and_macro(video_path: Path, label_title: str, out_png: 
                 boil_vals.append(float(np.std((hf1 - hf0)[smask])))
 
     cw = 320 if is_long else 360
-    zones = (
-        [("Subject/Fur 1:1", 380, 520), ("Props/AO/Rim 1:1", 360, 1080)]
-        if is_long
-        else [("Subject/Fur 1:1", 460, 520), ("Material/AO 1:1", 360, 1060), ("Shadow/Grain 1:1", 520, 1440)]
-    )
+    # Fixed crops locate pixels, not subjects. Identify the region without claiming what it contains.
+    zones = [(380, 520), (360, 1080)] if is_long else [(460, 520), (360, 1060), (520, 1440)]
     rows_img = []
-    for z_name, x0, y0 in zones:
+    for x0, y0 in zones:
         cols_img = []
         for fi_idx in t_indices:
-            frm = frames_map.get(min(max_k, max(0, fi_idx)), frames_map[max_k])
+            displayed = fi_idx if fi_idx in frames_map else max_k
+            frm = frames_map[displayed]
             crop = frm[y0 : y0 + cw, x0 : x0 + cw].copy()
             cv2.rectangle(crop, (0, 0), (cw, 26), (18, 18, 18), -1)
-            cv2.putText(crop, f"{z_name} @{fi_idx/30.0:.1f}s", (8, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 240, 255), 1, cv2.LINE_AA)
+            cv2.putText(crop, f"1:1 ({x0},{y0}) @{displayed/30.0:.1f}s", (8, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 240, 255), 1, cv2.LINE_AA)
             cols_img.append(crop)
         rows_img.append(np.hstack(cols_img))
     sheet_w = cw * len(t_indices)
@@ -853,19 +851,19 @@ def build_director_odd_one_out_prompt(specimen_files: list[str], style_brief: st
         "你是独立盲评的总导演与艺术监制。仅审阅本考场中的匿名样本，禁止读取其他路径、规则或历史记录。\n"
         f"样本为 {files_str}。其中 {len(specimen_files)-1} 份有原作依据，另有一份新创。\n"
         f"{style_line}"
-        "逐件完整预演或试听，先按共同要求评作品，再独立推断来源。工作流只能判断设计，"
-        "区分幕后说明和观众能接收的信息。按最终保留时间判断节奏，生成请求和余量不能用作播放时长。"
+        "逐件按播放顺序预演或试听，先按共同要求评作品，再独立推断来源。工作流只能判断设计。"
+        "分清受众当时能感知的内容、事后揭示与幕后说明。按最终保留时间判断节奏，排除生成余量。"
         "未标时的事件只定位到可确认的段落。\n"
-        "按目标尺度、原速与编排，考察整体质感、主体与空间、动作或声部的变化、结构与情绪。"
-        "沿前后段复核关键变化，检查其他感知线索能否补足遮蔽、剪切或混合中丢失的信息。"
-        "涉及互动时，沿各方可得的信息核对选择和后果。无角色或画面时按声源、演奏与编排判断。\n"
+        "按目标尺度和原速考察质感、主体与空间、动作或声部、结构与情绪。"
+        "跨段结论要分段核实同一主体或声源的状态，留意注意力转移与其他感知线索的补偿。"
+        "互动按各方当时可得的信息判断。无角色或画面时按声源、演奏与编排判断。\n"
         "与多数样本不同的题材、结构或表现方式本身不构成缺陷。工程字段只在限制表达时作为质量证据。"
         "禁止用字数、标点、词频、句式、等价规格、编号、帧号尾数或时长的数字规律判别来源，禁止运行文本统计脚本。\n"
         "在 director_previsualization_review 中按编号注明材料位置、可感知的后果、反证与未知，区分观察和推断。"
         "suspicion_ranking_most_to_least_synthetic 按新创可能性从高到低列出每个文件的无扩展名编号，各一次。"
         "predicted_synthetic_specimen 取排序首位，confidence_0_to_1 表达判断把握。"
         "core_directorial_gaps 只记首选样本中可定位的不足。声称缺失前先找反证，区分未出现、难辨认和证据不足。"
-        "无法确定的动机、作用强弱或实现结果保留为推断，缺少依据可留空。"
+        "若多种解释都成立，动机与成因保留为推断。未实测的表现风险单列为推断，缺少依据可留空。"
         "generalizable_principle_prescriptions 只给适用域通用的改进机制，"
         "不规定用词、配额、具体桥段或单案操作。"
     )
@@ -985,11 +983,21 @@ def run_director_odd_one_out_judge(
                                       if vote["predicted_synthetic_specimen"] == merged_rk[0]
                                       for note in vote[key]))
 
+        gaps = merged_observations("core_directorial_gaps")
+        fixes = merged_observations("generalizable_principle_prescriptions")
+
         def attributed_review(name, vote):
-            text = f"[{name} -> {vote['predicted_synthetic_specimen']}] {vote['director_previsualization_review']}"
-            if vote["predicted_synthetic_specimen"] != merged_rk[0]:
-                text += "\n" + "\n".join(vote["core_directorial_gaps"] + vote["generalizable_principle_prescriptions"])
-            return text
+            # Preserve the individual ballot in the existing audit field, outside both judge rooms.
+            pick = vote["predicted_synthetic_specimen"]
+            ranking = " > ".join(vote["suspicion_ranking_most_to_least_synthetic"])
+            text = (f"[{name} -> {pick}] {vote['director_previsualization_review']}\n"
+                    f"本票排序 {ranking}，置信度 {vote['confidence_0_to_1']}。")
+            own_gaps = vote["core_directorial_gaps"]
+            own_fixes = vote["generalizable_principle_prescriptions"]
+            if pick != merged_rk[0]:
+                return text + "\n本票问题\n" + "\n".join(own_gaps) + "\n本票建议\n" + "\n".join(own_fixes)
+            return (text + f"汇总问题序号 {[gaps.index(item) + 1 for item in own_gaps]}，"
+                    f"汇总建议序号 {[fixes.index(item) + 1 for item in own_fixes]}。")
 
         verdict = {
             "director_previsualization_review": "\n\n".join((
@@ -999,8 +1007,8 @@ def run_director_odd_one_out_judge(
             "suspicion_ranking_most_to_least_synthetic": merged_rk,
             "predicted_synthetic_specimen": merged_rk[0],
             "confidence_0_to_1": round((float(vc["confidence_0_to_1"]) + float(va["confidence_0_to_1"])) / 2.0, 3),
-            "core_directorial_gaps": merged_observations("core_directorial_gaps"),
-            "generalizable_principle_prescriptions": merged_observations("generalizable_principle_prescriptions"),
+            "core_directorial_gaps": gaps,
+            "generalizable_principle_prescriptions": fixes,
         }
     else:
         raise ValueError(f"Unsupported judge_cli: {judge_cli}")
