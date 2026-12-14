@@ -187,7 +187,11 @@ def validate_genome_dict(genome: dict[str, Any]) -> list[str]:
         variants = payload.get("variants", {"compiled": {"model_code": model, "params": payload.get("params", {})}})
         if not isinstance(variants, dict) or not variants or not all(isinstance(v, dict) for v in variants.values()):
             return errors + ["compiled_rhtv_payload.variants must map route names to objects"]
-        texts, models = [], set()
+        # Check shared inputs even when every route overrides them.
+        texts = [payload[k] for k in ("structured_lyrics_prompt", "lyrics") if k in payload]
+        if "prompt" in payload and ("-suno-" in model or (payload.get("tags") and "lyrics" not in payload)):
+            texts.append(payload["prompt"])
+        models = set()
         for slot, variant in variants.items():
             code = variant.get("model_code") or variant.get("modelCode") or ""
             params = variant.get("params")
@@ -207,11 +211,13 @@ def validate_genome_dict(genome: dict[str, Any]) -> list[str]:
                 if params.get(key):
                     pos_entries.append((f"{slot}.{key}", str(params[key])))
             suno_song = fixed_lyrics and code in SUNO_MODE_GUARDS
-            if "title" in topic and ("title" in fields or suno_song) and fields.get("title") != topic["title"]:
+            if "title" in topic and (("title" not in fields and suno_song) or
+                    any(src.get("title", topic["title"]) != topic["title"] for src in (payload, params))):
                 errors.append(f"{slot}: compiled title differs from topic.title")
-            if fixed_lyrics and any(fields.get(k) in (True, "true") for k in ("autoLyrics", "make_instrumental")):
+            if fixed_lyrics and any(src.get(k) in (True, "true") for src in (payload, params)
+                                    for k in ("autoLyrics", "make_instrumental")):
                 errors.append(f"{slot}: disable autoLyrics and instrumental mode when supplying topic.lyrics")
-            texts.extend(fields[k] for k in ("structured_lyrics_prompt", "lyrics") if k in fields)
+            texts.extend(params[k] for k in ("structured_lyrics_prompt", "lyrics") if k in params)
             if "-suno-" in code or (fields.get("tags") and "lyrics" not in fields):
                 if "prompt" in fields or suno_song:
                     texts.append(fields.get("prompt", ""))
@@ -626,6 +632,38 @@ def _save_json(path: Path, data: dict[str, Any]) -> None:
         temp.replace(path)
 
 
+def _check_registered_inputs(ledger_path: Path | None, round_id: str, pairs: list[tuple[str, Path]],
+                             *, ranking: bool = False) -> None:
+    if not ledger_path or not ledger_path.is_file():
+        return
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    rounds = ledger.get("acceptance_by_round", {})
+    active = ledger.get("round_id", round_id)
+    if not ranking and round_id == "pre_veto":
+        round_id = active
+    if round_id != active and rounds.get(active, {}).get("mode") == "same_text":
+        raise ValueError(f"Use the registered --round-id {active} for this ledger")
+    target = rounds.get(round_id, {})
+    pool = {e["model_code"]: e.get(round_id, {}) for e in ledger.get("candidate_pool", []) if e.get("model_code")}
+    same_text = ranking and target.get("mode") == "same_text"
+    if same_text:
+        if not str(target.get("title") or "").strip() or not re.fullmatch(r"[0-9a-f]{64}", str(target.get("clean_body_sha256"))):
+            raise ValueError(f"Missing title or invalid clean_body_sha256 for {round_id}")
+        eligible = {code for code, run in pool.items() if run.get("participation") == "ENTRANT" and run.get("passed")}
+        if missing := eligible - dict(pairs).keys():
+            raise ValueError(f"Missing registered entrants for {round_id}: {sorted(missing)}")
+    for code, path in pairs:
+        run = pool.get(code, {})
+        expected = run.get("raw_sha256")
+        if same_text:
+            contract = run.get("text_contract") or {}
+            if not expected or run.get("participation", "ENTRANT") != "ENTRANT" or any(
+                    contract.get(k) != target.get(k) for k in ("mode", "title", "clean_body_sha256")):
+                raise ValueError(f"{code}: missing primary, non-entrant or mismatched text contract for {round_id}")
+        if expected and (not path.is_file() or _file_digest(path).hex() != expected):
+            raise ValueError(f"{code}: expected registered native download. For diagnostic copies run pre-veto without --ledger.")
+
+
 def update_ledger_elimination(ledger_path: Path | None, model_code: str | None, passed: bool, reasons: list[str], round_id: str = "pre_veto") -> None:
     if not ledger_path or not model_code:
         return
@@ -649,6 +687,8 @@ def run_pre_arena_hard_spec_veto(
     min_mp3_kbps: int = 0, prepared_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Check the native stream before any conversion, then measure the fixed-gain PCM."""
+    if model_code:
+        _check_registered_inputs(ledger_path, round_id, [(model_code, cand_path)])
     reasons: list[str] = []
     metrics: dict[str, Any] = {}
 
@@ -772,8 +812,8 @@ def build_judge_prompt(modality: str, ext: str, opt_s1: dict[str, Any], opt_s2: 
             "五维标尺：1) axis_1_deep_texture(25%): 录音室配器频段分离度、无 8kHz+ 金属涂抹电音伪影、温暖模拟饱和滚降与母带通透度（警惕低码率有损发闷伪装模拟温暖）；"
             "2) axis_2_identity_world(20%): 主唱声线统一性、调式和声走向自洽度与混音空间统一性；"
             "3) axis_3_physics_dynamics(20%): 真实乐器微时值律动感(Groove)、原声擦弦/腔体泛音细节、主歌留白到副歌爆发的动态峰值起伏；"
-            "4) axis_4_structure_emotion(20%): 曲式段落递进完整度（前奏→主歌→预副歌→副歌Hook爆发→间奏留白→收束）与旋律感染力；"
-            "5) axis_5_sync_coherence(15%): 咬字、词曲重音、伴奏呼应。核听是否误唱制作指令，分段区分局部限频与持续劣化。"
+            "4) axis_4_structure_emotion(20%): 曲式递进、旋律感染力与收束。分辨重复段的变化、最后一句落点和器乐尾奏，不能用总时长推断唱段完整。"
+            "5) axis_5_sync_coherence(15%): 咬字、词曲重音、伴奏呼应。核听密字句、漏唱跳段和误唱制作指令，逐字未核实须说明。分段区分局部限频与持续劣化。"
         ),
     }[modality]
     if modality in ("music", "audio"):
@@ -781,6 +821,7 @@ def build_judge_prompt(modality: str, ext: str, opt_s1: dict[str, Any], opt_s2: 
             "\n经 shell 回传 Base64 WAV 时，建议用 16 kHz 单声道 16 位、每窗约 20 秒，单次低于 1 MB。"
             "两份各从头连续听完，末窗不足也要听，禁止抽听代替全听。"
             "判断 8 kHz 以上细节或立体声须结合探针，从两份试听文件按 44.1 kHz 双声道复听对应短窗（16 位每窗至多 4 秒）。"
+            "高频更强不单独加分。真峰值超零须提示转码风险，不能仅凭读数认定可闻破音。"
         )
 
     return (
@@ -1038,13 +1079,7 @@ def run_multi_blind_tournament(
     folders = [re.sub(r"[^A-Za-z0-9_.-]+", "_", mc) for mc, _ in cand_pairs]
     if len(set(folders)) != len(folders) or any(s in ("", ".", "..") for s in folders):
         raise ValueError("Candidate IDs must resolve to distinct subdirectories")
-    if ledger_path and ledger_path.is_file():
-        candidates = dict(cand_pairs)
-        for entry in json.loads(ledger_path.read_text(encoding="utf-8")).get("candidate_pool", []):
-            code = entry.get("model_code")
-            expected = entry.get(round_id, {}).get("raw_sha256")
-            if code in candidates and expected and _file_digest(candidates[code]).hex() != expected:
-                raise ValueError(f"{code}: supply the native download matching the round ledger, before gain or transcoding")
+    _check_registered_inputs(ledger_path, round_id, cand_pairs, ranking=True)
     # One pair at a time. Do not halve or mutate the ledger until both rooms of every pair are valid.
     for (model_code, cpath), folder in zip(cand_pairs, folders):
         verdict = run_blind_arena(modality, ref_path, cpath, f"{round_id}_{model_code}", out_dir / folder,
@@ -1082,13 +1117,26 @@ def run_multi_blind_tournament(
     if ledger_path:
         ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {"candidate_pool": []}
         pool_map = {e.get("model_code"): e for e in ledger.setdefault("candidate_pool", []) if e.get("model_code")}
-        for item in [*results, *eliminated_pre, *eliminated_hard]:
+        acceptance = ledger.setdefault("acceptance_by_round", {}).setdefault(round_id, {})
+        ranking = []
+        for rank, item in enumerate([*results, *eliminated_pre, *eliminated_hard], 1):
             mc = item["model_code"]
             ent = pool_map.setdefault(mc, {"model_code": mc})
             skipped = item in eliminated_pre
             ent["last_pre_veto"] = "FAILED" if skipped else "PASSED"
-            ent.setdefault(round_id, {}).update(passed=not skipped, blind_status="SKIPPED_PRE_VETO" if skipped else "COMPLETED")
-            ent["final_passed"] = item.get("final_passed", False)
+            run = ent.setdefault(round_id, {})
+            run.update(passed=not skipped, blind_status="SKIPPED_PRE_VETO" if skipped else "COMPLETED")
+            raw = run.get("raw_sha256")
+            result = dict(rank=rank if rank <= len(results) else None, model_code=mc,
+                          score=item.get("weighted_score"), gsb=item.get("overall_gsb"),
+                          pool_pair_passed=item.get("final_passed"), raw_sha256=raw)
+            ent["last_pool_result"] = dict(result, round_id=round_id)
+            if result["rank"] is not None:
+                ranking.append(result)
+            # Only an independent decision for this exact primary can set the release result.
+            final = acceptance.get("final_verdict") or {}
+            ent["final_passed"] = (final.get("final_passed") if raw and isinstance(final, dict)
+                                   and final.get("raw_sha256") == raw else None)
             ent["last_blind_score"] = item.get("weighted_score")
             ent["last_overall_gsb"] = item.get("overall_gsb")
             ent["strongest_axis"] = item.get("strongest_axis")
@@ -1101,6 +1149,7 @@ def run_multi_blind_tournament(
                 ent["eliminated_at"] = round_id
                 ent["elimination_reason"] = ("Successive halving" if item in halved_out else
                                              "; ".join(item["reasons"]) or "Confirmed hard veto")
+        acceptance["pool_ranking"] = ranking
         ledger.update(candidate_pool=list(pool_map.values()), last_tournament_round=round_id,
                       last_pre_veto_round=round_id, blind_status="COMPLETED",
                       pre_veto_eliminated=[r["model_code"] for r in eliminated_pre],

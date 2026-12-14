@@ -79,7 +79,7 @@ python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimod
 
 1. **内环 · `Creator Persistent Agent`（全模型广筛 → RSI 收敛与异构协作 → 单点打穿）**：
    - **`G0` 先区分登记与实测**。用 `mcp__rhTV__canvas_model_search(type=..., all=true)` 将全部 `available=true` 家族按 `P0 / P1 / P2` 写入 `workspace/rsi/model_tournament_ledger.json`，区分参赛路线、接力组件和未测候补。用 `validate-prompts` 检查 `genome_G0.json` 的共用内容和编译输入，按各模型实际字段打样。
-   - **用模型下载原件做 `pre-veto` 和 `multi-blind-rank`**，按已选档核验码率。时长偏差 `>15%`、固定增益后通道采样触顶比 `>0.08%` 或音乐峰均比 `Crest <9.5 dB` 触发淘汰。真峰值（dBTP）单独记录。
+   - **各下载原件跑 `pre-veto`，仅预先选定的正式样本参加 `multi-blind-rank`**。按约定档核验码率。时长偏差 `>15%`、固定增益后通道采样触顶比 `>0.08%` 或音乐峰均比 `Crest <9.5 dB` 判该样本不合格。真峰值（dBTP）单独记录。存档副本仅诊断稳定性，不替补、不改排名。
    - **`G1..G_win` 连续减半、纯内生异构协作与冠军深挖**：经 `multi-blind-rank` 每轮淘汰后 `50%` 模型，根据单科长板在 `rhTV` 个人积分通道（`billingScope: {type: "personal"}`，核验仅扣 `remainPoint` 且 `remainMoney` 零消耗）组建 **`100% 0→1` 异构多模型协作 DAG**；收敛至唯一冠军拓扑后精调专属方言与原生旋钮、定点重跑短板节点，保持 `1.0x` 硬切与单一固定线性增益（视频/音频 `-18 LUFS`，音乐 `-14 LUFS`）直至赢得双盲对抗。
 
 2. **内环 · `Ephemeral Blind Judge Subagents`（零记忆双盲品质对抗）**：
