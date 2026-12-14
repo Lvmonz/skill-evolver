@@ -823,6 +823,28 @@ DIRECTOR_ODD_ONE_OUT_SCHEMA: dict[str, Any] = {
 }
 
 
+def _director_cut_times(room: Path, files: list[str]) -> str:
+    """Supply comparable playback times only when the entire anonymous set has an original-speed edit."""
+    if not files or any(Path(name).suffix.lower() != ".json" for name in files):
+        return ""
+    lines = []
+    for name in files:
+        try:
+            edit = json.loads((room / name).read_text(encoding="utf-8"))["nle"]
+            frames, fps, speed = edit["framesPerShot"], edit["fps"], edit["speed"]
+            if (type(speed) not in (int, float) or speed != 1 or type(fps) not in (int, float)
+                    or not math.isfinite(fps) or fps <= 0 or not isinstance(frames, list) or not frames
+                    or any(type(n) is not int or n <= 0 for n in frames)
+                    or type(edit["frames"]) is not int or sum(frames) != edit["frames"]
+                    or not math.isfinite(edit["frames"] / fps)):
+                return ""
+            times = " / ".join(f"{n / fps:.3f}" for n in frames)
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
+            return ""
+        lines.append(f"{Path(name).stem}  {times}")
+    return "\n各样本按剪辑顺序保留的近似秒数，仅用于核对段内时间与切点。\n" + "\n".join(lines)
+
+
 def build_director_odd_one_out_prompt(specimen_files: list[str], style_brief: str = "") -> str:
     """Use the same medium-aware rubric for every anonymous item."""
     files_str = "、".join(f"`{fn}`" for fn in specimen_files)
@@ -831,17 +853,19 @@ def build_director_odd_one_out_prompt(specimen_files: list[str], style_brief: st
         "你是独立盲评的总导演与艺术监制。仅审阅本考场中的匿名样本，禁止读取其他路径、规则或历史记录。\n"
         f"样本为 {files_str}。其中 {len(specimen_files)-1} 份有原作依据，另有一份新创。\n"
         f"{style_line}"
-        "先逐件完整预演或试听，按共同要求评作品，再独立推断来源。工作流只能判断设计，"
-        "区分幕后说明和观众能接收的信息，未标时的事件只定位到可确认的段落。\n"
+        "逐件完整预演或试听，先按共同要求评作品，再独立推断来源。工作流只能判断设计，"
+        "区分幕后说明和观众能接收的信息。按最终保留时间判断节奏，生成请求和余量不能用作播放时长。"
+        "未标时的事件只定位到可确认的段落。\n"
         "按目标尺度、原速与编排，考察整体质感、主体与空间、动作或声部的变化、结构与情绪。"
-        "看关键线索在遮蔽、剪切或混合后能否辨认，对理解和预期有何影响。"
+        "沿前后段复核关键变化，检查其他感知线索能否补足遮蔽、剪切或混合中丢失的信息。"
         "涉及互动时，沿各方可得的信息核对选择和后果。无角色或画面时按声源、演奏与编排判断。\n"
         "与多数样本不同的题材、结构或表现方式本身不构成缺陷。工程字段只在限制表达时作为质量证据。"
-        "禁止用字数、标点、词频、句式、等价规格、编号、帧号尾数或整数时长判别来源，禁止运行文本统计脚本。\n"
+        "禁止用字数、标点、词频、句式、等价规格、编号、帧号尾数或时长的数字规律判别来源，禁止运行文本统计脚本。\n"
         "在 director_previsualization_review 中按编号注明材料位置、可感知的后果、反证与未知，区分观察和推断。"
         "suspicion_ranking_most_to_least_synthetic 按新创可能性从高到低列出每个文件的无扩展名编号，各一次。"
         "predicted_synthetic_specimen 取排序首位，confidence_0_to_1 表达判断把握。"
-        "core_directorial_gaps 只记录能在首选样本中定位的不足，逐条复核归属，依据不足可留空。"
+        "core_directorial_gaps 只记首选样本中可定位的不足。声称缺失前先找反证，区分未出现、难辨认和证据不足。"
+        "无法确定的动机、作用强弱或实现结果保留为推断，缺少依据可留空。"
         "generalizable_principle_prescriptions 只给适用域通用的改进机制，"
         "不规定用词、配额、具体桥段或单案操作。"
     )
@@ -889,6 +913,7 @@ def run_director_odd_one_out_judge(
     schema["properties"]["suspicion_ranking_most_to_least_synthetic"]["items"]["enum"] = spec_ids
     schema["properties"]["predicted_synthetic_specimen"]["enum"] = spec_ids
     prompt = build_director_odd_one_out_prompt(spec_files, style_brief=style_brief)
+    prompt += _director_cut_times(sandbox_dir, spec_files)
 
     def _stage_room(room: Path) -> Path:
         # Preserve bytes, not the host's creation order, original permissions or timestamps.
