@@ -34,7 +34,7 @@ python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_
    - 调用 `mcp__rhTV__canvas_model_search(type=..., all=true)` 枚举全部 `available=true` 的异构模型家族，按 `P0 / P1 / P2` 优先级全量写入 `workspace/rsi/model_tournament_ledger.json`；
    - 审看/聆听原作提取**可迁移物理/声学与结构配方**（**严禁照搬原作像素、干声分轨或受版权保护的原词原旋律，严禁向 `rhTV` 上传任何原素材及其衍生切片！**）；
    - 构建不绑定单一模型私有黑话的通用基因组 `genome_G0.json`（必过 `validate-prompts`），在魔鬼测试切片（Canary Anchor）或省流全曲档上对池内各异构模型家族尽可能广泛地并行打样；
-   - `pre-veto` 与 `multi-blind-rank` 共用 `--ledger`。账本可用 `candidate_manifest` 指向清单，在 `candidates` 按 `model_code` 绑定 `path / sha256 / eligible_for_blind_rank`。重剪另存并重验。基因组、首帧或剪点不同的旧片仅作对照，静音与音画同出分池。
+   - `pre-veto` 与 `multi-blind-rank` 共用 `--ledger`。当前 `candidate_manifest` 的 `candidates` 按 `model_code + path` 唯一匹配，核对 `sha256` 与 `eligible_for_blind_rank=true`。重剪另存重验。不同基因、首帧、剪点或规格只作对照，静音与音画同出分池。
 
 2. **`G1..G_m` · 基于双盲 RSI 缩小模型范围与 `0→1` 异构多模型协同态（Successive Halving & Pure 0→1 Collaboration）**：
    - 依据评委盲评排名与单科专长 `specialty_tags`，每轮将后 `50%` 弱势模型标记为 `ELIMINATED_PERMANENTLY`；
@@ -43,7 +43,8 @@ python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_
 3. **`G_{m+1}..G_win` · 冠军模型专属方言与控制旋钮深挖态（Champion Dialect & Knob Exploitation）**：
    - 模型池收敛至唯一 `ACTIVE_CHAMPION`（单模型或固定异构 DAG）后，停止跨模型发散；
    - 按 `Gene_A（光学/音色频响滚降）`、`Gene_B（同源母板/跨段调性恒定）`、`Gene_C（受力物理因果/演奏呼吸微律动）`、`Gene_D（空间声学与正向互补锚点）` 进化 `genome_G{k}.json`，并协同微调冠军模型原生旋钮（如 `styleWeight / weirdnessConstraint / audioWeight / negativeTags`）；
-   - 执行 **Selective Re-generation**（冻结高分上游锚点与高分段落，每轮仅定点重跑暴露破绽的 `1~2` 个短板节点），直至 `blind-judge` 赢得对抗！
+   - 冻结已验收锚点，仅重跑短板。为完整作品另建账本和 `candidate_manifest`，清单写明 `round_id / modality`，作品条目标 `full_length=true`。先 `pre-veto` 后 `blind-judge`，两次共用 `--ref --cand --ledger --model-code --round-id` 各项值。作品 ID 独立于原生型号，胜出不解除历史样本的复核。
+   - 送评后保留账本与清单快照，裁决另存，按轮次和文件指纹关联。区分原生实测、多候选排名与全片对评。更新交付记录后重算校验和。
 
 ---
 

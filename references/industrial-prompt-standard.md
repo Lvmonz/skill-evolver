@@ -46,7 +46,7 @@
 
 ## 标准四：防“粉红大象”注意力泄漏法则（No Pink-Elephant Leakage）
 
-- 定妆、母板、单格提炼和分镜的正向槽都写期望状态，如“仅留单支竹笛与古筝泛音独奏”。`global_negative_prompt` 仅绑定模型可写的 `negativePrompt / negativeTags`，缺槽直接省略。
+- 定妆、母板、单格提炼、分镜和 `routing` 备用方案的正向槽都只写期望状态。每次改路由先重验提示词。`global_negative_prompt` 仅绑定模型可写的 `negativePrompt / negativeTags`，缺槽直接省略。
 
 ---
 

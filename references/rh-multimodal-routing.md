@@ -15,7 +15,7 @@
 2. **先验规格再减半**。有明确编码规格时，在账本对应型号的 `min_stream_bps` 按 `audio / video` 填写最低比特率（bit/s）。`pre-veto` 拦截低于约定值的轨道，缺读数先复核。无约定时保留实测值，结合盲评确认压缩损伤。`multi-blind-rank` 只对合格候选减半。
 3. **`G1+` 异构多模型协作 DAG vs 冠军单点深挖**：
    - **纵向分层接力（Pipeline Relay）**：上游专长模型文生干净锚点（定妆/母板/纯器乐动机/合成音色卡）→ 下游旗舰模型渲染主干 → 后置原生超分节点提清；
-   - **横向分段专精**。同一内生首帧分叉给不同家族，固定口令、剪点和声轨要求。分段接力时由下一镜继承上镜结束的支撑、遮挡、物料余量与环境底声，复查遮挡解除和接触起音后再 `1.0x` 硬切。
+   - **横向分段专精**。同一内生首帧分叉给不同家族，固定口令、剪点和声轨要求。复查剪后能否看清诱因、反应和跨镜结果。重复接触逐次配对起音，记录漏响、多响及最差偏差，再做 `1.0x` 硬切。
    - 收敛至唯一胜出拓扑后，在 `G2+` 锁定模型池，集中火力微调该模型专属提示词方言与原生控制旋钮直至赢得双盲对抗。
 
 ---
@@ -25,11 +25,13 @@
 ### 1. 上游纯内生视觉锚点链（100% 文生起步，零原片截帧输入）
 1. **`Stage 1 · 角色与场景定妆资产卡`**：`text-image-seedream-v5.5`（`mode="TEXT_IMAGE"`, `whResolution="2K"`, `whAspectRatio="9:16"`, `watermark="false"`）。
 2. **`Stage 2 · 同源潜空间多宫格分镜母板`**：`image-image-google-nano-banana-3-edit`（接收 Stage 1 连线，`mode="IMAGE_IMAGE"`, `resolution="4K"`, **`aspectRatio="4:5"` 采用 `3列×2行` 无缝竖屏六宫格**，源头锁死跨镜统一色温与曝光）。
-3. **`Stage 3 · 单格 2K 纯净首帧提炼`**：`image-image-seedream-v5.5`（接收 Stage 2 连线，`whResolution="2K"`, `whAspectRatio="9:16"`, `watermark="false"`）。
+3. **`Stage 3 · 单格首帧提炼`**。`image-image-seedream-v5.5` 沿用 Stage 1 的画幅、分辨率与水印参数。跨镜接力可双连当前母板与已验收的上游首帧，分别约束构图与器物。核对支撑、余量与遮挡恢复，仅将单图接入 `START_VIDEO`。导出保留全部上游连线。
 
 ### 2. `Stage 4` 视频生成家族广筛池（G0 魔鬼锚点镜并行赛马 → G1 按专长分镜协同）
 
-打样前用 `canvas_model_get` 核对当前 `mode` 与 `schema.properties`。首帧槽可能叫 `firstFrameUrl / firstImageUrl / imageUrl`，`required + readOnly` 由连线满足。逐型号核对时长类型、范围和步长，分辨率枚举区分大小写。原声开关可能为 `audio / sound / generateAudio / generateAudioSwitch` 或 `audioMode=native`。缺字段标为未知，首单实测画幅和声轨。
+用 `canvas_model_get` 查 `mode` 与 `schema.properties`。只读的 `imageUrls / firstFrameUrl / firstImageUrl / imageUrl` 由连线满足。按 `type` 传值，核对时长范围、步长和枚举大小写。`kind=boolean` 也可能要求字符串。枚举取原值或 `value`，`whAspectRatio` 无 `value` 时按画幅标签与 `whResolution` 查 `listResolution`，核对导出宽高。精简图可能省略原声开关，查完整参数与原生流。
+
+Kling O3 Std 用 `firstImageUrl + sound`，无分辨率槽。Vidu Q3 Pro 用 `imageUrl + audio`，Wan 3.0 用 `firstFrameUrl + audio`。其他型号另查 `generateAudio / generateAudioSwitch / audioMode`。遇 `GRAPH_CAPACITY_REJECTED` 先核对请求、任务与扣费，确认未受理再重试，不计模型淘汰。
 
 | 优先级 | `rhTV` `modelCode`（动态以 `canvas_model_search` 为准） | 核心专长画像（`specialty_tags`） | 协同分工定位 |
 | :--- | :--- | :--- | :--- |

@@ -7,11 +7,11 @@ Subcommands:
    Enforces Doctrine Zero (zero external reference-asset upload / anti-cloning) + 6 Industrial Prompt Standards.
 2. `validate-canvas <canvas_json>`:
    Verifies exported RunningHub (rhTV) canvas is a 100% pure 0->1 self-contained generative DAG (zero external reference uploads).
-3. `pre-veto --modality <video|audio|music> --ref <original> --cand <candidate> [--model-code <id>] [--ledger <ledger.json>]`:
+3. `pre-veto --modality <video|audio|music> (--ref <original> | --expected-duration <seconds>) --cand <candidate> [--model-code <id>] [--ledger <ledger.json>]`:
    Deterministic pre-arena Hard Spec Veto (eliminates duration-truncated, clipped, or brickwalled models before judging).
 4. `multi-blind-rank --modality <video|audio|music> --ref <original> --cands <modelA=pathA> ... --round-id <tag> [--ledger <ledger.json>]`:
    Wide-pool anonymized swap-debiased blind tournament + Successive Halving elimination + pure 0->1 collaboration role profiling.
-5. `blind-judge --modality <video|audio|music> --ref <original> --cand <remake> --round-id <tag> [--out-dir <dir>]`:
+5. `blind-judge --modality <video|audio|music> --ref <original> --cand <remake> --round-id <tag> [--ledger <ledger.json> --model-code <id>] [--out-dir <dir>]`:
    Swap-debiased Dual Codex 6.3 Blind Judge (`Order 1` & `Order 2`) evaluating same-genre commercial craft & De-AI authenticity.
 6. `validate-skill [--skill-dir <dir>] [--workspace <dir>]`:
    Deterministic Meta-Gate protecting SKILL.md, references/, and scripts/ during Outer-Loop self-evolution.
@@ -113,7 +113,7 @@ BANNED_REFERENCE_INJECTION_PATTERNS = [
 # Inspect generation inputs only. Finished nodes also contain legitimate output URLs.
 MEDIA_LITERAL = re.compile(
     r"(?:https?|file|s3|blob)://|data:(?:image|video|audio)/|/input/openapi/|"
-    r'"(?:(?:first|last)?(?:frame|image|audio|video)Url|refAudio\d+)"\s*:\s*"[^"]+|'
+    r'"(?:(?:first|last)?(?:frame|image|audio|video)Urls?|refAudio\d+)"\s*:\s*(?:"[^"]+|\[\s*[^\s\]]|\{\s*[^\s}]|\d)|'
     r"\.(?:png|jpe?g|webp|gif|heic|mp4|m4v|mov|webm|mkv|wav|mp3|m4a|aac|flac|ogg)\b", re.I
 )
 
@@ -139,36 +139,34 @@ def validate_genome_dict(genome: dict[str, Any]) -> list[str]:
     max_aud = int(invariants.get("max_audio_chars_per_shot", 65))
     max_seg = int(invariants.get("max_segment_chars", 220))
 
-    pos_entries: list[tuple[str, str]] = []
-    for top_k in ("cast_bible_prompt", "mother_grid_2x3_prompt", "voice_anchor_prompt", "global_style_prompt"):
-        if genes.get(top_k):
-            pos_entries.append((top_k, str(genes[top_k])))
-    for key, prompt in (genes.get("mother_grids") or {}).items():
-        pos_entries.append((f"mother_grids.{key}", str(prompt)))
-
     units = genes.get("shots") or genes.get("segments") or {}
     if not units:
         errors.append("genes must contain non-empty 'shots' (video) or 'segments' (audio/music).")
 
-    for uk, uv in sorted(units.items()):
-        if uv.get("panel_extract_prompt"):
-            pos_entries.append((f"{uk}.panel", str(uv["panel_extract_prompt"])))
-        if modality == "video" and "visual_director_prompt" in uv:
-            v_txt = str(uv.get("visual_director_prompt", ""))
-            a_txt = str(uv.get("native_audio_prompt", ""))
-            if len(v_txt) > max_vis:
-                errors.append(f"{uk}.visual_director_prompt length {len(v_txt)} > industrial cap {max_vis}")
-            if len(a_txt) > max_aud:
-                errors.append(f"{uk}.native_audio_prompt length {len(a_txt)} > industrial cap {max_aud}")
-            pos_entries.append((f"{uk}.visual", v_txt))
-            pos_entries.append((f"{uk}.audio", a_txt))
-        else:
-            p_txt = str(uv.get("prompt") or uv.get("director_prompt") or uv.get("style_prompt") or "")
-            if len(p_txt) > max_seg:
-                errors.append(f"{uk} prompt length {len(p_txt)} > industrial cap {max_seg}")
-            pos_entries.append((f"{uk}.prompt", p_txt))
+    # Alternate routes can carry independent prompts even when the selected shot is clean.
+    def positives(obj, path=""):
+        if isinstance(obj, list):
+            for i, item in enumerate(obj):
+                yield from positives(item, f"{path}[{i}]")
+        elif isinstance(obj, dict):
+            for key, value in obj.items():
+                if key.endswith("negative_prompt"):
+                    continue
+                label = f"{path}.{key}" if path else key
+                if key == "mother_grids" and isinstance(value, dict):
+                    for grid, prompt in value.items():
+                        yield f"{label}.{grid}", key, str(prompt)
+                elif key == "prompt" or key.endswith("_prompt"):
+                    yield label, key, str(value)
+                else:
+                    yield from positives(value, label)
 
-    for label, txt in pos_entries:
+    caps = dict(prompt=max_seg, director_prompt=max_seg, style_prompt=max_seg)
+    if modality == "video":
+        caps.update(visual_director_prompt=max_vis, native_audio_prompt=max_aud)
+    for label, key, txt in positives(genome):
+        if key in caps and len(txt) > caps[key]:
+            errors.append(f"{label} length {len(txt)} > industrial cap {caps[key]}")
         for tok in BANNED_POISON_TOKENS:
             if tok.lower() in txt.lower():
                 errors.append(f"{label} contains banned digital poison token '{tok}'")
@@ -188,25 +186,35 @@ def validate_canvas_dict(canvas_data: dict[str, Any]) -> list[str]:
     if re.search(r'"(?:upload|transfer)[_-]?id"\s*:\s*(?!""|null)\S|canvas_media_upload|upload_media|ref_anchor|原曲参考锚点', raw, re.I):
         errors.append("DOCTRINE ZERO: external upload or reference trace.")
 
-    graph = canvas_data if "nodes" in canvas_data else (canvas_data.get("data") or canvas_data.get("query") or canvas_data)
+    query = canvas_data.get("query") or {}
+    graph = canvas_data if "nodes" in canvas_data else (canvas_data.get("data") or query or canvas_data)
     if any(x.get("truncated") or x.get("hasMore") or x.get("selectionComplete") is False
-           for x in (graph, canvas_data.get("query") or {})):
+           for x in (graph, query)):
         errors.append("Incomplete canvas. Export all nodes and edges.")
     graph = graph.get("graph", graph)
     nodes = graph.get("nodes") or []
     by_id = {str(n.get("nodeKey") or n.get("id") or ""): n for n in nodes}
     if not nodes or "" in by_id or len(by_id) != len(nodes):
         return errors + ["Expected a complete canvas with unique nodeKey/id values."]
+    def edge_pairs(view):
+        return {(str(e.get("sourceNodeKey") or e.get("source")), str(e.get("targetNodeKey") or e.get("target")))
+                for e in view.get("edges", [])}
+
     parents = {key: set() for key in by_id}
-    for edge in graph.get("edges", []):
-        src = str(edge.get("sourceNodeKey") or edge.get("source"))
-        dst = str(edge.get("targetNodeKey") or edge.get("target"))
+    links = edge_pairs(graph)
+    for src, dst in links:
         if src not in by_id or dst not in by_id:
             errors.append("Canvas edge refers to an absent node.")
         else:
             parents[dst].add(src)
 
-    media, roots = set(), set()
+    # A combined rhTV export also has a compact query graph. Check both input views.
+    if "nodes" in canvas_data and "graph" in query:
+        errors.extend(validate_canvas_dict(query))
+        if links != edge_pairs(query["graph"]):
+            errors.append("Canvas edge sets disagree between exports.")
+
+    media, roots, images, single_frame = set(), set(), set(), set()
     for key, n in by_id.items():
         d = {**(n.get("properties") or {}), **(n.get("data") or {})}
         inputs = d.get("inputs", n.get("inputs"))
@@ -229,6 +237,10 @@ def validate_canvas_dict(canvas_data: dict[str, Any]) -> list[str]:
         kind = str(n.get("type") or n.get("nativeType")).lower().removeprefix("rh-")
         if kind in ("image", "video", "audio", "music"):
             media.add(key)
+            if kind == "image":
+                images.add(key)
+            if mode == "start-video" or mode.startswith("start-video-"):
+                single_frame.add(key)
             if not model:
                 errors.append(f"{key}: media node has no generator.")
             if mode.startswith("text-") and "inspo" not in str(model).lower():
@@ -251,6 +263,8 @@ def validate_canvas_dict(canvas_data: dict[str, Any]) -> list[str]:
         errors.append("No pure text-to-media generator.")
     try:
         for key in TopologicalSorter(parents).static_order():
+            if key in single_frame and len(parents[key] & images) != 1:
+                errors.append(f"{key}: START_VIDEO needs exactly one generated first image.")
             if key in media and key not in roots and not parents[key].intersection(media):
                 errors.append(f"{key}: media input must come from an upstream generator.")
     except CycleError:
@@ -516,17 +530,20 @@ def media_hash(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def record_pre_veto(path: Path, round_id: str, candidate: Path, result: dict[str, Any]) -> None:
-    """A clean re-probe cannot erase an elimination or validate different bytes at the same path."""
+def record_pre_veto(path: Path, round_id: str, candidate: Path, result: dict[str, Any],
+                    *, full_modality: str | None = None) -> None:
+    """Apply ledger holds and bitrate floors. Final judging reads the frozen registration only."""
     ledger = json.loads(path.read_text()) if path.exists() else {}
     pool = ledger.setdefault("candidate_pool", [])
     code, digest = result["model_code"], result["candidate_sha256"]
-    entry = next((e for e in pool if e["model_code"] == code), None)
-    if entry is None:
-        entry = {"model_code": code, "status": "ACTIVE_CANDIDATE"}
-        pool.append(entry)
-
+    entries = [e for e in pool if e.get("model_code") == code]
     hold = []
+    if len(entries) > 1:
+        result.update(passed=False, review_required=True)
+        result["reasons"].append("Ambiguous candidate code in ledger.")
+        return
+    entry = entries[0] if entries else {"model_code": code, "status": "ACTIVE_CANDIDATE"}
+
     if entry.get("status") in ("ELIMINATED_PERMANENTLY", "REVIEW_REQUIRED"):
         pending = entry["status"] == "REVIEW_REQUIRED"
         result.update(passed=False, review_required=pending)
@@ -535,33 +552,49 @@ def record_pre_veto(path: Path, round_id: str, candidate: Path, result: dict[str
         else:
             result["reasons"].append(f"Already eliminated: {entry.get('elimination_reason') or code}")
         return
-    if entry.get("eliminated_at") or entry.get("last_pre_veto") == "FAILED":
+    if entry.get("eliminated_at") or entry.get("last_pre_veto") == "FAILED" or entry.get("review_required"):
         hold.append("Unresolved elimination or review in ledger.")
-    if entry.get("candidate_path") == str(candidate) and entry.get("candidate_sha256") not in (None, digest):
+    same_path = (path.parent / (entry.get("candidate_path") or "")).resolve() == candidate
+    if same_path and entry.get("candidate_sha256") not in (None, digest):
         hold.append("Candidate file changed in place. Register a new version.")
-    manifest = ledger.get("candidate_manifest") or ledger.get("g0_candidate_manifest")
+    current = ledger.get("candidate_manifest")
+    manifest = current or ledger.get("g0_candidate_manifest")
+    if full_modality and (not current or not same_path or ledger.get("round_id", round_id) != round_id
+                          or entry.get("candidate_sha256") != digest or entry.get("last_pre_veto") != "PASSED"):
+        hold.append("Full entry needs a matching registration and passed pre-veto.")
     if manifest:
         source = path.parent / manifest
         if not source.is_file():
             hold.append("Registered candidate manifest is missing.")
         else:
-            for item in json.loads(source.read_text())["candidates"]:
-                if item["model_code"] != code or (source.parent / item["path"]).resolve() != candidate:
-                    continue
-                if item.get("sha256") != digest or item.get("eligible_for_blind_rank") is False:
-                    hold.append("Manifest fingerprint or eligibility mismatch.")
+            data = json.loads(source.read_text())
+            matches = [i for i in data.get("candidates", []) if i.get("model_code") == code
+                       and (source.parent / (i.get("path") or "")).resolve() == candidate]
+            # An archived canary list does not enumerate later families.
+            if current or matches:
+                item = matches[0] if len(matches) == 1 else {}
+                if not digest or item.get("sha256") != digest or item.get("eligible_for_blind_rank") is not True:
+                    hold.append("Missing, ambiguous or ineligible manifest entry or fingerprint mismatch.")
+                if full_modality and (item.get("full_length") is not True or data.get("round_id") != round_id
+                                      or data.get("modality") != full_modality):
+                    hold.append("Expected a full-length entry for this round and modality.")
     # Only enforce an explicitly declared floor for this route and codec.
     for kind, floor in entry.get("min_stream_bps", {}).items():
         rate = result["metrics"]["streams"].get(kind, {}).get("bit_rate")
-        if not rate:
+        if not str(rate).isdecimal() or not str(floor).isdecimal():
             hold.append(f"Cannot verify {kind} bitrate.")
-        elif int(rate) < floor:
+        elif int(rate) < int(floor):
             result["passed"] = False
             result["reasons"].append(f"{kind} bitrate {rate} below declared {floor} bit/s.")
     if hold or result.get("review_required"):
         result["passed"] = False
         result["review_required"] = True
         result["reasons"].extend(hold)
+    if full_modality:
+        return
+    if not entries:
+        pool.append(entry)
+    if result["review_required"]:
         entry.update(status="REVIEW_REQUIRED", review_reasons=result["reasons"])
     else:
         entry.update(candidate_path=str(candidate), candidate_sha256=digest,
@@ -575,21 +608,30 @@ def record_pre_veto(path: Path, round_id: str, candidate: Path, result: dict[str
 
 def run_pre_arena_hard_spec_veto(
     modality: str,
-    ref_path: Path,
+    ref_path: Path | None,
     cand_path: Path,
     max_dur_err: float = 0.15,
     model_code: str | None = None,
     ledger_path: Path | None = None,
     round_id: str = "pre_veto",
+    expected_duration: float | None = None,
 ) -> dict[str, Any]:
     """Check the actual tracks before normalization, including sound embedded in video."""
     reasons: list[str] = []
     primary = "video" if modality == "video" else "audio"
-    ref = probe_streams(ref_path)
-    ref_dur = float(ref.get(primary, {}).get("duration") or 0)
+    if (ref_path is None) == (expected_duration is None):
+        raise ValueError("Specify the native request duration or a reference file.")
+    if ledger_path and not model_code:
+        raise ValueError("A ledger check requires a model code.")
+    if not 0 <= max_dur_err <= 0.15:
+        raise ValueError("Duration tolerance must be between 0 and the 15% hard limit.")
+    ref = probe_streams(ref_path) if ref_path else {}
+    ref_dur = expected_duration if expected_duration is not None else float(ref.get(primary, {}).get("duration") or 0)
     if not math.isfinite(ref_dur) or ref_dur <= 0:
         raise ValueError("Invalid reference duration.")
     metrics: dict[str, Any] = {"ref_duration_sec": ref_dur, "streams": {}}
+    if expected_duration is not None:
+        metrics["requested_duration_sec"] = expected_duration
     review = False
     digest = media_hash(cand_path) if cand_path.is_file() else None
     try:
@@ -604,13 +646,13 @@ def run_pre_arena_hard_spec_veto(
             metrics.update(cand_duration_sec=dur, duration_error_pct=round(error * 100, 2))
             if not math.isfinite(dur) or error > max_dur_err + 1e-9:
                 reasons.append(f"Duration distortion {error:.1%} exceeds {max_dur_err:.0%} hard limit.")
-            if primary == "video" and ("audio" in ref) != ("audio" in tracks):
+            if primary == "video" and (ref_path is None or "audio" in ref) != ("audio" in tracks):
                 review = True
                 reasons.append("Use separate audiovisual and silent-video pools.")
             if "audio" in tracks:
                 if primary == "video":
                     audio_dur = float(tracks["audio"].get("duration"))
-                    if any(abs(audio_dur - d) > max_dur_err * d + 1e-9 for d in (dur, ref_dur)):
+                    if not math.isfinite(audio_dur) or any(abs(audio_dur - d) > max_dur_err * d + 1e-9 for d in (dur, ref_dur)):
                         reasons.append("Audio duration outside audiovisual tolerance.")
                 elif np is not None and cv2 is not None:
                     with tempfile.TemporaryDirectory(prefix="preveto_") as tmp:
@@ -705,8 +747,8 @@ def build_judge_prompt(modality: str, ext: str, opt_s1: dict[str, Any], opt_s2: 
             "五维标尺：1) axis_1_deep_texture(25%): 光学景深动糊、高光滚降与接触阴影AO、去塑料过锐黑边、静止纹理稳定度、跨镜色温顺滑；"
             "2) axis_2_identity_world(20%): 角色骨相体型与场景道具物理状态跨镜恒定；"
             "3) axis_3_physics_dynamics(20%): 施力重心转移、重力流体碰撞因果与微表情呼吸感（豁免随机粒子轨迹差异）；"
-            "4) axis_4_structure_emotion(20%): 前3秒钩子、景别递进、核心事件因果链闭合与留白/爆发节奏比（严禁因动作绝对帧号不同扣分）；"
-            "5) axis_5_sync_coherence(15%): 本片内部拟音与自身画面瞬态 +45/-125ms 贴合度与户外空间空气感。"
+            "4) axis_4_structure_emotion(20%): 开场钩子、景别递进、剪后诱因与反应是否可见、跨镜结果与情绪节奏（严禁因动作绝对帧号不同扣分）；"
+            "5) axis_5_sync_coherence(15%): 本片环境声场与瞬态。重复接触逐次配对，起音减接触为正表示声晚，精细目标 -125 至 +45ms。标出漏响、多响及不确定配对。"
         ),
         "audio": (
             "当前模态为【AI 音频 / 配音与声景拟音】。两份匿名样本 `Specimen_1.wav` 与 `Specimen_2.wav` 已按单一固定线性增益对齐，保留原始动态范围。\n"
@@ -820,13 +862,20 @@ def combine_votes(v1: str, v2: str) -> str:
 
 
 def run_blind_arena(modality: str, ref_path: Path, cand_path: Path, round_id: str, out_dir: Path,
-                    pre_veto: dict[str, Any] | None = None) -> dict[str, Any]:
+                    pre_veto: dict[str, Any] | None = None, *, ledger_path: Path | None = None,
+                    model_code: str | None = None) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    pre_veto = pre_veto or run_pre_arena_hard_spec_veto(modality, ref_path, cand_path)
+    if bool(ledger_path) != bool(model_code):
+        raise ValueError("Full judging requires both ledger and candidate code.")
+    if ledger_path:
+        pre_veto = run_pre_arena_hard_spec_veto(modality, ref_path, cand_path, model_code=model_code)
+        record_pre_veto(ledger_path, round_id, cand_path.resolve(), pre_veto, full_modality=modality)
+    elif pre_veto is None:
+        pre_veto = run_pre_arena_hard_spec_veto(modality, ref_path, cand_path)
     verdict_p = out_dir / "blind_arena_verdict.json"
     if not pre_veto["passed"]:
         verdict = {
-            "modality": modality, "round_id": round_id, "final_passed": False, "judged": False,
+            "modality": modality, "round_id": round_id, "final_passed": False, "judged": False, "full_blind_passed": False,
             "review_required": pre_veto.get("review_required", False),
             "pre_arena_hard_spec_veto": pre_veto,
             "gate1_hard_veto": {"passed": False, "confirmed_by_both_orders": False, "veto_reasons": pre_veto["reasons"]},
@@ -897,8 +946,13 @@ def run_blind_arena(modality: str, ref_path: Path, cand_path: Path, round_id: st
     veto1 = bool(r1["specimen_2_hard_veto"]["triggered"])
     veto2 = bool(r2["specimen_1_hard_veto"]["triggered"])
     hard_veto = veto1 or veto2
-    review = (veto1 != veto2) or (not hard_veto and overall_gsb == "SPLIT_DECISION")
+    if ledger_path:
+        record_pre_veto(ledger_path, round_id, cand_path.resolve(), pre_veto, full_modality=modality)
+    review = not pre_veto["passed"] or veto1 != veto2 or (not hard_veto and overall_gsb == "SPLIT_DECISION")
     veto_reasons = list(dict.fromkeys(pre_veto["reasons"] + r1["specimen_2_hard_veto"]["reasons"] + r2["specimen_1_hard_veto"]["reasons"]))
+    if not cand_path.is_file() or media_hash(cand_path) != pre_veto["candidate_sha256"]:
+        review = True
+        veto_reasons.append("Candidate changed during judging.")
 
     turing_tie_or_win = overall_gsb in ("REMAKE_BETTER", "TIE", "REMAKE_EDGE_OR_TIE")
     commercial_parity = cand_w >= 4.10 and all(v >= 3.80 for v in cand_scores.values()) and (ref_w - cand_w) <= 0.40
@@ -908,6 +962,7 @@ def run_blind_arena(modality: str, ref_path: Path, cand_path: Path, round_id: st
         "modality": modality,
         "round_id": round_id,
         "final_passed": final_passed,
+        "full_blind_passed": final_passed and ledger_path is not None,
         "judged": True,
         "review_required": review,
         "pre_arena_hard_spec_veto": pre_veto,
@@ -1326,7 +1381,7 @@ def run_creator_persistent_step(round_id: str, workspace_dir: Path, user_prompt:
             "====================================================================\n"
             "【外环本分支 Meta-Skill 热更新强制生效通知（Isolated Worktree Hot-Reload Active）】\n"
             f"本任务专属隔离技能 Worktree `{active_wt}`（分支 `{wt_info['branch_name']}`）刚在上一轮复盘中完成了升级！\n"
-            f"请一律读取本任务专属 `{active_wt}/SKILL.md` 及 `{active_wt}/references/`（严禁读取全局只读 main 旧副本），在本轮 100% 按以下新规执行：\n\n"
+            f"下方差异可能截断。请以 `{active_wt}` 内的 SKILL.md、references/ 和 scripts/multimodal_blind_arena.py 为准，严禁读取全局只读 main 旧副本。\n\n"
             f"{hot_delta_path.read_text(encoding='utf-8')}\n"
             "====================================================================\n\n"
         )
@@ -1377,7 +1432,9 @@ def main() -> None:
 
     p_veto = sub.add_parser("pre-veto", help="Run deterministic Hard Spec Pre-Veto before blind evaluation")
     p_veto.add_argument("--modality", choices=["video", "audio", "music"], required=True)
-    p_veto.add_argument("--ref", type=Path, required=True)
+    duration = p_veto.add_mutually_exclusive_group(required=True)
+    duration.add_argument("--ref", type=Path)
+    duration.add_argument("--expected-duration", type=float, help="Requested native seconds for audio or video with sound")
     p_veto.add_argument("--cand", type=Path, required=True)
     p_veto.add_argument("--model-code", default=None)
     p_veto.add_argument("--ledger", type=Path, default=None)
@@ -1396,6 +1453,8 @@ def main() -> None:
     p_jud.add_argument("--modality", choices=["video", "audio", "music"], required=True)
     p_jud.add_argument("--ref", type=Path, required=True)
     p_jud.add_argument("--cand", type=Path, required=True)
+    p_jud.add_argument("--ledger", type=Path, help="Frozen full-candidate ledger for this round")
+    p_jud.add_argument("--model-code", help="Full candidate ID as registered in the ledger")
     p_jud.add_argument("--round-id", default=f"round_{uuid.uuid4().hex[:6]}")
     p_jud.add_argument("--out-dir", type=Path, default=None)
 
@@ -1456,8 +1515,11 @@ def main() -> None:
         print(f"[PURE 0->1 CANVAS GATE PASSED] {args.canvas_path}")
 
     elif args.cmd == "pre-veto":
+        if args.ledger and not args.model_code:
+            p_veto.error("--ledger requires --model-code")
         res = run_pre_arena_hard_spec_veto(
-            args.modality, args.ref.resolve(), args.cand.resolve(),
+            args.modality, args.ref.resolve() if args.ref else None, args.cand.resolve(),
+            expected_duration=args.expected_duration,
             max_dur_err=args.max_dur_err, model_code=args.model_code,
             ledger_path=args.ledger.resolve() if args.ledger else None, round_id=args.round_id,
         )
@@ -1479,8 +1541,11 @@ def main() -> None:
         )
 
     elif args.cmd == "blind-judge":
+        if bool(args.ledger) != bool(args.model_code):
+            p_jud.error("provide --ledger and --model-code together")
         out_d = args.out_dir or (Path.cwd() / "workspace" / "blind_eval" / args.round_id)
-        run_blind_arena(args.modality, args.ref.resolve(), args.cand.resolve(), args.round_id, out_d.resolve())
+        run_blind_arena(args.modality, args.ref.resolve(), args.cand.resolve(), args.round_id, out_d.resolve(),
+                        ledger_path=args.ledger, model_code=args.model_code)
 
     elif args.cmd == "validate-skill":
         errs = validate_skill_directory(args.skill_dir.resolve(), args.workspace.resolve() if args.workspace else None)
