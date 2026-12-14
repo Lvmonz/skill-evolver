@@ -30,14 +30,16 @@ import hashlib
 import json
 import math
 import os
-import py_compile
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 import wave
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Any
 
@@ -96,36 +98,49 @@ BANNED_POISON_TOKENS = [
     "完美无瑕",
     "高对比高饱和",
     "极致纯净无底噪",
+    "播音腔完美字正腔圆",
+    "夸张综艺音效",
     "极致响亮满格母带",
+    "全频段电子堆满",
+    "机械量化节拍",
 ]
 
 PINK_ELEPHANT_NEGATIONS = [
     r"不要[^\s，。；,.;]{2,12}",
     r"禁止出现[^\s，。；,.;]{2,12}",
     r"不得出现[^\s，。；,.;]{2,12}",
+    r"(?i)\b(?:no|without|avoid|do not|don't)\s+[a-z]+",
 ]
 
-BANNED_REFERENCE_INJECTION_PATTERNS = [
-    r"\buploadId\b",
-    r"\btransferId\b",
-    r"canvas_media_upload",
-    r"ref_anchor",
-    r"stems_demucs",
-    r"raw_capture\.wav",
-    r"/project/plugin/transfer",
-]
+MEDIA_SLOT = re.compile(
+    r"(?:upload|transfer|asset|reference|melody|instrumental|vocal|media|audio|image|video|firstframe|lastframe)"
+    r"(?:ids?|urls?|paths?)$", re.I)
+MEDIA_LITERAL = re.compile(
+    r"(?:https?|file|blob)://|data:(?:audio|image|video)/|(?:canvas_media_upload|upload_media|ref_anchor|"
+    r"stems_demucs|/project/plugin/transfer|原曲参考锚点)|\.(?:wav|mp3|flac|aac|m4a|mp4|mov|webm|jpe?g|png|webp)\b", re.I)
+SECTION_TAG = re.compile(r"\[(?:intro|verse|pre-chorus|chorus|bridge|interlude|outro)(?: \d+)?\]", re.I)
+
+
+def has_media_literal(value: Any, canvas_id: str | None = None) -> bool:
+    """Inspect input fields, including hidden media IDs. Ignore generated output metadata."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if v in (None, "", [], {}) or k in ("outputs", "result", "previewUrl"):
+                continue
+            if k == "canvasId" and canvas_id and v != canvas_id:
+                return True
+            if MEDIA_SLOT.fullmatch(k.replace("_", "")) or MEDIA_LITERAL.search(k) or has_media_literal(v, canvas_id):
+                return True
+        return False
+    if isinstance(value, list):
+        return any(has_media_literal(v, canvas_id) for v in value)
+    return isinstance(value, str) and bool(MEDIA_LITERAL.search(value))
 
 
 def validate_genome_dict(genome: dict[str, Any]) -> list[str]:
     errors: list[str] = []
-    raw_serialized = json.dumps(genome, ensure_ascii=False)
-    for rpat in BANNED_REFERENCE_INJECTION_PATTERNS:
-        m_ref = re.search(rpat, raw_serialized, flags=re.IGNORECASE)
-        if m_ref:
-            errors.append(
-                f"DOCTRINE ZERO VIOLATION: genome references external/original media injection token '{m_ref.group(0)}'. "
-                "Workflows must be 100% pure 0->1 generative without uploading original assets or derived stems/frames."
-            )
+    if has_media_literal(genome):
+        errors.append("DOCTRINE ZERO: media literals and external IDs are forbidden in a genome.")
 
     modality = str(genome.get("modality", "video")).lower()
     invariants = genome.get("hard_invariants", {})
@@ -134,16 +149,35 @@ def validate_genome_dict(genome: dict[str, Any]) -> list[str]:
     max_vis = int(invariants.get("max_visual_chars_per_shot", 165))
     max_aud = int(invariants.get("max_audio_chars_per_shot", 65))
     max_seg = int(invariants.get("max_segment_chars", 220))
-    allow_neg_in_pos = bool(invariants.get("model_has_native_negative_slot", False))
+    payload = genome.get("compiled_rhtv_payload") or {}
 
     pos_entries: list[tuple[str, str]] = []
-    for top_k in ("cast_bible_prompt", "mother_grid_2x3_prompt", "voice_anchor_prompt", "global_style_prompt"):
+    for top_k in ("cast_bible_prompt", "mother_grid_2x3_prompt", "voice_anchor_prompt", "global_style_prompt",
+                  "arrangement_arc", "instrumental_motif_prompt"):
         if genes.get(top_k):
             pos_entries.append((top_k, str(genes[top_k])))
+    for key in ("tags", "instrumental_prompt"):
+        if payload.get(key):
+            pos_entries.append((f"compiled.{key}", str(payload[key])))
 
     units = genes.get("shots") or genes.get("segments") or {}
     if not units:
         errors.append("genes must contain non-empty 'shots' (video) or 'segments' (audio/music).")
+
+    if modality == "music":
+        model = str(genome.get("model_code") or payload.get("modelCode") or "")
+        dialect = re.fullmatch(r"(?:rsi_)?G[1-9]\d*", str(genome.get("round_id"))) and "-suno-v6-" in model
+        if not dialect:
+            texts = [payload.get(k, "") for k in ("structured_lyrics_prompt", "lyrics")]
+            if payload.get("tags"):
+                texts.append(payload.get("prompt", ""))  # Suno uses prompt for lyrics.
+            for segment in units.values():
+                texts.append(segment.get("tag", ""))
+                lines = segment.get("lyrics") or []
+                texts.extend(lines if isinstance(lines, list) else [lines])
+            if any(re.search(r"[\[\]]", SECTION_TAG.sub("", line)) for text in texts if text
+                   for line in (text if isinstance(text, list) else [text])):
+                errors.append("Lyrics accept only short section tags. Move performance and arrangement cues to style/tags.")
 
     for uk, uv in sorted(units.items()):
         if modality == "video" and "visual_director_prompt" in uv:
@@ -170,7 +204,7 @@ def validate_genome_dict(genome: dict[str, Any]) -> list[str]:
                 m = re.search(pat, txt, flags=re.IGNORECASE)
                 if m:
                     errors.append(f"{label} contains overfitted micro-management token '{m.group(0)}'")
-        if not allow_neg_in_pos and label not in ("mother_grid_2x3_prompt",):
+        if label != "mother_grid_2x3_prompt":
             for npat in PINK_ELEPHANT_NEGATIONS:
                 nm = re.search(npat, txt)
                 if nm:
@@ -181,26 +215,67 @@ def validate_genome_dict(genome: dict[str, Any]) -> list[str]:
 
 
 def validate_canvas_dict(canvas_data: dict[str, Any]) -> list[str]:
-    """Ensures exported rhTV canvas JSON contains ZERO external media uploads and is 100% pure 0->1 self-contained."""
-    errors: list[str] = []
-    raw_text = json.dumps(canvas_data, ensure_ascii=False)
-    for rpat in (r'"uploadId"\s*:\s*"[^"]+"', r'"transferId"\s*:\s*"[^"]+"', r"canvas_media_upload", r"ref_anchor", r"原曲参考锚点"):
-        m = re.search(rpat, raw_text, flags=re.IGNORECASE)
-        if m:
-            errors.append(f"DOCTRINE ZERO CANVAS VIOLATION: found external reference media upload trace ({m.group(0)}).")
+    """Trace media inputs back to text generators in this graph, including rhTV readbacks."""
+    graph = canvas_data if "nodes" in canvas_data else canvas_data.get("data") or {}
+    if has_media_literal(canvas_data, graph.get("canvasId")):
+        return ["External media, upload trace or cross-canvas reference detected. Use generated edges only."]
+    nodes = graph.get("nodes") or []
+    if isinstance(nodes, dict):  # Keyed node payloads before submission
+        nodes = [dict(n, nodeKey=key) for key, n in nodes.items()]
+    by_id = {n.get("nodeKey") or n.get("id"): n for n in nodes}
+    if not nodes or not all(by_id) or len(by_id) != len(nodes):
+        return ["Canvas requires non-empty nodes with unique IDs."]
 
-    nodes = canvas_data.get("nodes") or (canvas_data.get("data") or {}).get("nodes") or []
-    for n in nodes:
-        n_name = str(n.get("name") or (n.get("properties") or {}).get("name") or n.get("id") or "")
-        props = n.get("properties") or n.get("data") or {}
-        if props.get("uploadId"):
-            errors.append(f"Node '{n_name}' carries external uploadId='{props.get('uploadId')}' — violates pure 0->1 workflow rule.")
-        gen = n.get("generator") or props.get("model")
-        n_type = str(n.get("type") or n.get("nativeType") or "")
-        if n_type in ("image", "video", "audio", "rh-image", "rh-video", "rh-audio") and not gen:
-            # Media node without a generator is typically a manually uploaded static asset!
-            errors.append(f"Media node '{n_name}' ({n_type}) has no 0->1 generator model attached (suspected uploaded reference file).")
-    return errors
+    def binding(edge):
+        return (edge.get("sourceNodeKey") or edge.get("source"), edge.get("edgeKey"))
+
+    inbound = {key: set() for key in by_id}
+    for edge in graph.get("edges") or []:
+        dst = edge.get("targetNodeKey") or edge.get("target")
+        if binding(edge)[0] not in by_id or dst not in by_id:
+            return ["Dangling media edge."]
+        inbound[dst].add(binding(edge))
+    parents = {key: {src for src, _ in links} for key, links in inbound.items()}
+    try:
+        order = list(TopologicalSorter(parents).static_order())
+    except CycleError:
+        return ["Canvas contains a cycle, cannot prove text-only provenance."]
+
+    generated = {}
+    for key in order:
+        node = by_id[key]
+        props = node.get("data") or node.get("properties") or {}
+        gen = node.get("generator") or {}
+        if isinstance(gen, str):
+            gen = {"model": gen}
+        model = gen.get("model") or props.get("model") or gen
+        code = str(model.get("modelCode") or "") if isinstance(model, dict) else str(model)
+        mode = str(model.get("mode") or "") if isinstance(model, dict) else ""
+        kind = str(node.get("type") or node.get("nativeType") or "").lower().removeprefix("rh-")
+        inputs = props.get("inputs", node.get("inputs"))
+        if isinstance(inputs, dict):
+            inputs = inputs.get("add", False)
+        if inputs is not None and (not isinstance(inputs, list) or
+                any(not isinstance(i, dict) or i.get("targetNodeKey", i.get("target", key)) != key for i in inputs)
+                or {binding(i) for i in inputs} != inbound[key]):
+            return [f"{key}: input bindings disagree with canvas edges."]
+        if not code:
+            if kind in ("audio", "video", "image", "music"):
+                return [f"{key}: media node without generator."]
+            continue
+        route = (mode or code).lower().replace("_", "-")
+        sources = {generated[p] for p in parents[key] if p in generated}
+        if code.endswith("-inspo") or route.startswith("audio-"):
+            if not sources.intersection({"music", "audio"}):
+                return [f"{key}: missing same-canvas generated audio input."]
+        elif route.startswith(("text-", "txt2", "t2")) or "-tts-" in route:
+            params = gen.get("params", props.get("params", node.get("params", {})))
+            if not parents[key] and not any(v and re.search("prompt|text|lyrics|tags", k, re.I) for k, v in params.items()):
+                return [f"{key}: missing text seed."]
+        elif not sources:
+            return [f"{key}: media input requires a same-canvas generated predecessor."]
+        generated[key] = kind or route.split("-")[-1]
+    return [] if generated else ["Canvas lacks a text-rooted generator."]
 
 
 # ==============================================================================
@@ -223,21 +298,26 @@ def has_audio_stream(path: Path) -> bool:
     return bool(out)
 
 
-def measure_integrated_lufs(path: Path, default_lufs: float = -18.0) -> float:
-    if not has_audio_stream(path):
-        return default_lufs
-    proc = subprocess.run(
-        [FFMPEG_BIN, "-nostats", "-i", str(path), "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
+AUDIO_LAYOUT = "aresample=44100:osf=dbl,aformat=channel_layouts=stereo"
+
+
+def audio_levels(path: Path) -> dict[str, float]:
+    """Measure the same channel layout as the listening copy. No gain or dynamics in this pass."""
+    meter = subprocess.run(
+        [FFMPEG_BIN, "-hide_banner", "-nostats", "-i", str(path), "-map", "0:a:0",
+         "-af", f"{AUDIO_LAYOUT},ebur128=peak=true:metadata=1:framelog=verbose,"
+         "ametadata=mode=print:key=lavfi.r128.I:file=-", "-f", "null", "-"],
+        capture_output=True, text=True, check=True,
     )
-    matches = re.findall(r"I:\s*(-?\d+(?:\.\d+)?)\s*LUFS", proc.stderr)
-    if matches:
-        val = float(matches[-1])
-        if -70.0 < val < 0.0:
-            return val
-    return default_lufs
+    loudness = re.findall(r"lavfi\.r128\.I=(-?[\d.]+)", meter.stdout)
+    peak = re.search(r"True peak:\s*Peak:\s*(-?[\d.]+)", meter.stderr)
+    if not loudness or not peak or float(loudness[-1]) <= -70:
+        raise ValueError(f"Cannot measure audible program: {path}")
+    return {"integrated_lufs": float(loudness[-1]), "true_peak_dbtp": float(peak[1])}
+
+
+def measure_integrated_lufs(path: Path, default_lufs: float = -18.0) -> float:
+    return audio_levels(path)["integrated_lufs"] if has_audio_stream(path) else default_lufs
 
 
 def normalize_video_specimen(src: Path, dst: Path, target_dur: float, target_lufs: float = -18.0) -> float:
@@ -268,7 +348,7 @@ def normalize_video_specimen(src: Path, dst: Path, target_dur: float, target_luf
     if has_audio_stream(src):
         cmd += [
             "-map", "0:a:0",
-            "-af", f"volume={gain_db:+.2f}dB,alimiter=limit=0.891:level=false",
+            "-af", f"{AUDIO_LAYOUT},volume={gain_db:+.2f}dB:precision=double",
             "-ar", "44100", "-ac", "2", "-c:a", "aac", "-b:a", "192k",
         ]
     else:
@@ -284,22 +364,31 @@ def normalize_video_specimen(src: Path, dst: Path, target_dur: float, target_luf
 
 
 def normalize_audio_specimen(src: Path, dst: Path, target_dur: float, target_lufs: float) -> float:
-    orig_lufs = measure_integrated_lufs(src, target_lufs)
-    gain_db = max(-20.0, min(20.0, target_lufs - orig_lufs))
-    fade_out_st = max(0.05, target_dur - 0.08)
+    # Keep target_dur for older callers. Never truncate either independent work to its peer.
+    gain_db = round(target_lufs - audio_levels(src)["integrated_lufs"], 3)
+    if abs(gain_db) <= 0.05:  # Already at target to the reported tenth of a LU.
+        gain_db = 0.0
     subprocess.run(
-        [
-            FFMPEG_BIN, "-y", "-i", str(src), "-t", f"{target_dur:.3f}", "-map_metadata", "-1",
-            "-af",
-            f"aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-            f"volume={gain_db:+.2f}dB,alimiter=limit=0.891:level=false,"
-            f"afade=t=in:st=0:d=0.02,afade=t=out:st={fade_out_st:.3f}:d=0.08",
-            "-c:a", "pcm_s16le", "-ar", "44100", "-ac", "2", str(dst),
-        ],
-        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        [FFMPEG_BIN, "-y", "-v", "error", "-xerror", "-i", str(src), "-map", "0:a:0",
+         "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact",
+         "-af", f"{AUDIO_LAYOUT},volume={gain_db:+.3f}dB:precision=double", "-c:a", "pcm_s16le", str(dst)],
+        check=True,
     )
     os.utime(dst, (1765600000, 1765600000))
-    return round(gain_db, 2)
+    return gain_db
+
+
+def audition_copy(wav: Path) -> Path:
+    """Transport only. All measurements and spectrograms stay on the full PCM."""
+    dst = wav.with_name(wav.stem.replace("Normalized_", "Audition_") + "_320k.mp3")
+    subprocess.run(
+        [FFMPEG_BIN, "-y", "-v", "error", "-xerror", "-i", str(wav), "-map", "0:a:0",
+         "-map_metadata", "-1", "-map_chapters", "-1", "-ar", "44100", "-ac", "2",
+         "-c:a", "libmp3lame", "-b:a", "320k", "-write_id3v1", "0", "-id3v2_version", "0", str(dst)],
+        check=True,
+    )
+    os.utime(dst, (1765600000, 1765600000))
+    return dst
 
 
 def analyze_video_probes_and_macro(video_path: Path, label_title: str, out_png: Path) -> dict[str, Any]:
@@ -398,7 +487,10 @@ def analyze_audio_probes_and_spectrogram(wav_path: Path, label_title: str, out_p
         sr = wf.getframerate()
         n_ch = wf.getnchannels()
         raw = wf.readframes(wf.getnframes())
-    samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+    pcm = np.frombuffer(raw, dtype="<i2")
+    # Count saturated channel samples before downmix. EBU true peak is a separate dBTP measurement.
+    rail_pct = 100.0 * float(np.mean((pcm == -32768) | (pcm == 32767)))
+    samples = pcm.astype(np.float32) / 32768.0
     if n_ch > 1:
         stereo = samples.reshape(-1, n_ch)
         mono = np.mean(stereo, axis=1)
@@ -411,7 +503,6 @@ def analyze_audio_probes_and_spectrogram(wav_path: Path, label_title: str, out_p
     peak = float(np.max(np.abs(mono)) + eps)
     rms = float(np.sqrt(np.mean(mono ** 2)) + eps)
     crest_db = float(20.0 * np.log10(peak / rms))
-    clip_pct = float(np.mean(np.abs(mono) >= 0.985) * 100.0)
 
     win_size, hop = 2048, 512
     window = np.hanning(win_size).astype(np.float32)
@@ -461,144 +552,137 @@ def analyze_audio_probes_and_spectrogram(wav_path: Path, label_title: str, out_p
         "dynamic_span_p95_p15_db": round(dynamic_span_p95_p15_db, 2),
         "noise_floor_p10_dbfs": round(noise_floor_db, 2),
         "hf_8k_16k_vs_mid_db": round(hf_to_mid_db, 2),
-        "true_peak_clip_pct": round(clip_pct, 4),
+        "pcm_rail_pct": rail_pct,
+        **audio_levels(wav_path),
         "stereo_phase_correlation": round(stereo_corr, 3),
     }
+
+
+def _save_json(path: Path, data: dict[str, Any]) -> None:
+    """Interrupted judging must leave the last complete file readable."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as td:
+        temp = Path(td) / path.name
+        temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp.replace(path)
 
 
 def update_ledger_elimination(ledger_path: Path | None, model_code: str | None, passed: bool, reasons: list[str], round_id: str = "pre_veto") -> None:
     if not ledger_path or not model_code:
         return
-    if ledger_path.exists():
-        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-    else:
-        ledger = {"candidate_pool": []}
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {}
     pool = ledger.setdefault("candidate_pool", [])
-    found = None
-    for entry in pool:
-        if entry.get("model_code") == model_code:
-            found = entry
-            break
-    if found is None:
-        found = {"model_code": model_code}
-        pool.append(found)
-    if not passed:
-        found["status"] = "ELIMINATED_PERMANENTLY"
-        found["eliminated_at"] = round_id
-        found["elimination_reason"] = "; ".join(reasons)
+    entry = next((e for e in pool if e.get("model_code") == model_code), None)
+    if entry is None:
+        entry = {"model_code": model_code}
+        pool.append(entry)
+    entry["last_pre_veto"] = "PASSED" if passed else "FAILED"
+    if passed:
+        entry.setdefault("status", "ACTIVE_CANDIDATE")
     else:
-        found.setdefault("status", "ACTIVE_CANDIDATE")
-        found["last_pre_veto"] = "PASSED"
-    ledger_path.parent.mkdir(parents=True, exist_ok=True)
-    ledger_path.write_text(json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8")
+        entry.update(status="ELIMINATED_PERMANENTLY", eliminated_at=round_id, elimination_reason="; ".join(reasons))
+    _save_json(ledger_path, ledger)
 
 
 def run_pre_arena_hard_spec_veto(
-    modality: str,
-    ref_path: Path,
-    cand_path: Path,
-    max_dur_err: float = 0.15,
-    model_code: str | None = None,
-    ledger_path: Path | None = None,
-    round_id: str = "pre_veto",
+    modality: str, ref_path: Path, cand_path: Path, max_dur_err: float = 0.15,
+    model_code: str | None = None, ledger_path: Path | None = None, round_id: str = "pre_veto",
+    min_mp3_kbps: int = 0, prepared_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Deterministically eliminates truncated, clipped, or brickwalled candidates BEFORE blind judging."""
+    """Check the native stream before any conversion, then measure the fixed-gain PCM."""
     reasons: list[str] = []
-    if not cand_path.exists() or cand_path.stat().st_size < 2048:
+    metrics: dict[str, Any] = {}
+
+    def finish():
+        update_ledger_elimination(ledger_path, model_code, not reasons, reasons, round_id)
+        return {"passed": not reasons, "model_code": model_code, "metrics": metrics, "reasons": reasons}
+
+    if min_mp3_kbps < 0 or not 0 <= max_dur_err <= 0.15:
+        raise ValueError("Require non-negative bitrate floor and duration tolerance in [0, 0.15]")
+    if not cand_path.is_file() or cand_path.stat().st_size < 2048:
         reasons.append(f"Candidate output missing or empty: {cand_path}")
-        update_ledger_elimination(ledger_path, model_code, False, reasons, round_id)
-        return {"passed": False, "model_code": model_code, "reasons": reasons}
+        return finish()
+    ref_dur, cand_dur = probe_duration(ref_path), probe_duration(cand_path)
+    if not math.isfinite(ref_dur) or ref_dur <= 0 or not math.isfinite(cand_dur):
+        raise ValueError("Unmeasurable media duration")
+    error = abs(cand_dur - ref_dur) / ref_dur
+    metrics.update(ref_duration_sec=round(ref_dur, 2), cand_duration_sec=round(cand_dur, 2),
+                   duration_error_pct=round(error * 100, 2))
+    if error > max_dur_err and not math.isclose(error, max_dur_err):
+        reasons.append(f"Duration distortion {error:.1%} exceeds {max_dur_err:.0%} hard limit")
+    if modality == "video":
+        return finish()
 
-    ref_dur = probe_duration(ref_path)
-    cand_dur = probe_duration(cand_path)
-    dur_err_pct = abs(cand_dur - ref_dur) / max(1.0, ref_dur)
-    if dur_err_pct > max_dur_err:
-        reasons.append(
-            f"Duration distortion {dur_err_pct:.1%} exceeds {max_dur_err:.0%} hard limit "
-            f"(ref={ref_dur:.2f}s vs cand={cand_dur:.2f}s)"
-        )
+    streams = json.loads(subprocess.check_output(
+        [FFPROBE_BIN, "-v", "error", "-select_streams", "a:0", "-show_entries",
+         "stream=codec_name,sample_rate,channels,bit_rate", "-of", "json", str(cand_path)]))["streams"]
+    if not streams:
+        reasons.append("No audio stream")
+        return finish()
+    stream = metrics["input_stream"] = streams[0]
+    if stream["codec_name"] == "mp3" and min_mp3_kbps:
+        if not stream.get("bit_rate"):
+            raise ValueError("Cannot verify requested MP3 bitrate")
+        if int(stream["bit_rate"]) < min_mp3_kbps * 1000:
+            reasons.append(f"Native MP3 below requested {min_mp3_kbps} kb/s")
+    if reasons:
+        return finish()
 
-    metrics: dict[str, Any] = {"ref_duration_sec": round(ref_dur, 2), "cand_duration_sec": round(cand_dur, 2), "duration_error_pct": round(dur_err_pct * 100.0, 2)}
     with tempfile.TemporaryDirectory(prefix="preveto_") as td:
-        td_p = Path(td)
-        if modality in ("audio", "music"):
-            tmp_wav = td_p / "cand16.wav"
-            subprocess.run(
-                [FFMPEG_BIN, "-y", "-v", "error", "-i", str(cand_path), "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", str(tmp_wav)],
-                check=True,
-            )
-            m = analyze_audio_probes_and_spectrogram(tmp_wav, "PreVeto", td_p / "p.png")
-            metrics.update(m)
-            if m["true_peak_clip_pct"] > 0.08:
-                reasons.append(f"Severe true-peak clipping ({m['true_peak_clip_pct']:.3f}% > 0.08%)")
-            if modality == "music" and m["crest_factor_db"] < 9.5:
-                reasons.append(f"Severe brickwall dynamic collapse (Crest Factor {m['crest_factor_db']:.2f}dB < 9.5dB)")
-
-    passed = len(reasons) == 0
-    update_ledger_elimination(ledger_path, model_code, passed, reasons, round_id)
-    return {"passed": passed, "model_code": model_code, "metrics": metrics, "reasons": reasons}
+        folder = prepared_dir or Path(td)
+        wav = folder / "Normalized_Cand.wav"
+        metrics["gain_db"] = normalize_audio_specimen(cand_path, wav, cand_dur, -14 if modality == "music" else -18)
+        metrics.update(analyze_audio_probes_and_spectrogram(wav, "Specimen", folder / "Cand_Probe.png"))
+    metrics["true_peak_clip_pct"] = metrics["pcm_rail_pct"]  # Legacy ledger key, never sent to judges.
+    if metrics["pcm_rail_pct"] > 0.08:
+        reasons.append(f"Severe PCM saturation ({metrics['pcm_rail_pct']:.4f}% > 0.08%)")
+    if modality == "music" and metrics["crest_factor_db"] < 9.5:
+        reasons.append(f"Dynamic collapse (Crest Factor {metrics['crest_factor_db']:.2f}dB < 9.5dB)")
+    return finish()
 
 
 # ==============================================================================
 # 3. SWAP-DEBIASED BLIND ARENA (PAIRWISE TURING & MULTI-CANDIDATE HALVING)
 # ==============================================================================
 
-JUDGE_SCHEMA = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": [
-        "probe_warmup_diagnosis",
-        "specimen_1_hard_veto",
-        "specimen_2_hard_veto",
-        "specimen_1_scores_1_to_5",
-        "specimen_2_scores_1_to_5",
-        "per_axis_gsb",
-        "overall_gsb_preference",
-        "specimen_1_detection_tells",
-        "specimen_2_detection_tells",
-        "industrial_optimization_prescriptions",
-    ],
-    "properties": {
-        "probe_warmup_diagnosis": {"type": "string"},
-        "specimen_1_hard_veto": {
-            "type": "object",
-            "additionalProperties": False,
-            "required": ["triggered", "reasons"],
-            "properties": {"triggered": {"type": "boolean"}, "reasons": {"type": "array", "items": {"type": "string"}}},
-        },
-        "specimen_2_hard_veto": {
-            "type": "object",
-            "additionalProperties": False,
-            "required": ["triggered", "reasons"],
-            "properties": {"triggered": {"type": "boolean"}, "reasons": {"type": "array", "items": {"type": "string"}}},
-        },
-        "specimen_1_scores_1_to_5": {
-            "type": "object",
-            "additionalProperties": False,
-            "required": list(AXIS_WEIGHTS.keys()),
-            "properties": {k: {"type": "number"} for k in AXIS_WEIGHTS},
-        },
-        "specimen_2_scores_1_to_5": {
-            "type": "object",
-            "additionalProperties": False,
-            "required": list(AXIS_WEIGHTS.keys()),
-            "properties": {k: {"type": "number"} for k in AXIS_WEIGHTS},
-        },
-        "per_axis_gsb": {
-            "type": "object",
-            "additionalProperties": False,
-            "required": list(AXIS_WEIGHTS.keys()),
-            "properties": {
-                k: {"type": "string", "enum": ["Specimen_1_Better", "Same_Tier_Tie", "Specimen_2_Better"]}
-                for k in AXIS_WEIGHTS
-            },
-        },
-        "overall_gsb_preference": {"type": "string", "enum": ["Specimen_1_Better", "Same_Tier_Tie", "Specimen_2_Better"]},
-        "specimen_1_detection_tells": {"type": "array", "items": {"type": "string"}},
-        "specimen_2_detection_tells": {"type": "array", "items": {"type": "string"}},
-        "industrial_optimization_prescriptions": {"type": "array", "items": {"type": "string"}},
-    },
-}
+def _required_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "object", "additionalProperties": False, "required": list(fields), "properties": fields}
+
+
+_VOTE = {"type": "string", "enum": ["Specimen_1_Better", "Same_Tier_Tie", "Specimen_2_Better"]}
+_NOTES = {"type": "array", "items": {"type": "string"}}
+JUDGE_SCHEMA = _required_fields({
+    "probe_warmup_diagnosis": {"type": "string"},
+    **{f"specimen_{n}_{field}": spec for n in (1, 2) for field, spec in {
+        "review_complete": {"type": "boolean"},
+        "hard_veto": _required_fields({"triggered": {"type": "boolean"}, "reasons": _NOTES}),
+        "scores_1_to_5": _required_fields({k: {"type": "number", "minimum": 1, "maximum": 5} for k in AXIS_WEIGHTS}),
+        "detection_tells": _NOTES,
+    }.items()},
+    "per_axis_gsb": _required_fields(dict.fromkeys(AXIS_WEIGHTS, _VOTE)),
+    "overall_gsb_preference": _VOTE,
+    "industrial_optimization_prescriptions": _NOTES,
+})
+
+
+def _check_review(review: dict[str, Any]) -> None:
+    if not isinstance(review, dict) or not set(JUDGE_SCHEMA["required"]) <= review.keys():
+        raise ValueError("Incomplete judge response")
+    if re.search(r"占位分?|暂评|未返回可听|无法.{0,8}(?:听审|听评|聆听|审看)|probe.only|placeholder",
+                 review["probe_warmup_diagnosis"], re.I):
+        raise ValueError("Probe-only assessment cannot enter blind ranking")
+    for n in (1, 2):
+        if review[f"specimen_{n}_review_complete"] is not True:
+            raise ValueError("Both specimens require complete sensory review")
+        scores = review[f"specimen_{n}_scores_1_to_5"]
+        if any(type(scores[k]) not in (float, int) or not 1 <= scores[k] <= 5 for k in AXIS_WEIGHTS):
+            raise ValueError("Invalid axis scores")
+        veto = review[f"specimen_{n}_hard_veto"]
+        if type(veto["triggered"]) is not bool or not isinstance(veto["reasons"], list):
+            raise ValueError("Invalid veto")
+    if any(v not in _VOTE["enum"] for v in [review["overall_gsb_preference"],
+                                               *(review["per_axis_gsb"][k] for k in AXIS_WEIGHTS)]):
+        raise ValueError("Invalid vote")
 
 
 def build_judge_prompt(modality: str, ext: str, opt_s1: dict[str, Any], opt_s2: dict[str, Any]) -> str:
@@ -614,7 +698,7 @@ def build_judge_prompt(modality: str, ext: str, opt_s1: dict[str, Any], opt_s2: 
             "5) axis_5_sync_coherence(15%): 本片内部拟音与自身画面瞬态 +45/-125ms 贴合度与户外空间空气感。"
         ),
         "audio": (
-            "当前模态为【AI 音频 / 配音与声景拟音】。两份匿名样本 `Specimen_1.wav` 与 `Specimen_2.wav` 已按单一固定线性增益对齐 -18 LUFS 保留原始动态范围。\n"
+            f"当前模态为【音频 / 配音与声景拟音】。完整听审 Specimen_1.{ext} 与 Specimen_2.{ext}，固定增益对齐 -18 LUFS。\n"
             "请先查看频谱与动态包络板 `Specimen_1_Probe.png` / `Specimen_2_Probe.png`，并完整聆听两份音频文件。\n"
             "五维标尺：1) axis_1_deep_texture(25%): 频响自然度、无高频金属电音相位伪影、齿音柔和、真实空间空气底声；"
             "2) axis_2_identity_world(20%): 音色统一性与声源距离/空间混响环境恒定性；"
@@ -623,13 +707,13 @@ def build_judge_prompt(modality: str, ext: str, opt_s1: dict[str, Any], opt_s2: 
             "5) axis_5_sync_coherence(15%): 干声、环境声与动作拟音的多层频段平衡与空间融合度。"
         ),
         "music": (
-            "当前模态为【AI 音乐 / 歌曲与编曲母带】。两份匿名样本 `Specimen_1.wav` 与 `Specimen_2.wav` 已按单一固定线性增益对齐 -14 LUFS 保留原始主副歌动态反差。\n"
+            f"当前模态为【音乐 / 歌曲与编曲母带】。完整听审 Specimen_1.{ext} 与 Specimen_2.{ext}，固定增益对齐 -14 LUFS。\n"
             "请先查看 0-16.5kHz STFT 频谱与动态包络板 `Specimen_1_Probe.png` / `Specimen_2_Probe.png`，并完整聆听两首音乐。\n"
             "五维标尺：1) axis_1_deep_texture(25%): 录音室配器频段分离度、无 8kHz+ 金属涂抹电音伪影、温暖模拟饱和滚降与母带通透度（警惕低码率有损发闷伪装模拟温暖）；"
             "2) axis_2_identity_world(20%): 主唱声线统一性、调式和声走向自洽度与混音空间统一性；"
             "3) axis_3_physics_dynamics(20%): 真实乐器微时值律动感(Groove)、原声擦弦/腔体泛音细节、主歌留白到副歌爆发的动态峰值起伏；"
             "4) axis_4_structure_emotion(20%): 曲式段落递进完整度（前奏→主歌→预副歌→副歌Hook爆发→间奏留白→收束）与旋律感染力；"
-            "5) axis_5_sync_coherence(15%): 人声咬字吐字清晰度（无吞字幻觉）、词曲重音贴合度与伴奏情绪呼应度。"
+            "5) axis_5_sync_coherence(15%): 咬字、词曲重音、伴奏呼应。核听是否误唱制作指令，分段区分局部限频与持续劣化。"
         ),
     }[modality]
 
@@ -637,9 +721,12 @@ def build_judge_prompt(modality: str, ext: str, opt_s1: dict[str, Any], opt_s2: 
         "你是物理隔离双盲考场中的顶尖品控总监（评委 Subagent）。不要读取任何外部本地 SKILL 文件。\n"
         "【反照抄评审铁律】：两份样本是同一流派与制作范式下的独立作品。严禁考核两者是否逐帧/逐音符旋律雷同！只按『哪一件达到了真人大师实拍/顶级录音室水准，哪一件暴露了 AI 廉价生成感或压缩残次感』公正评判！\n"
         f"{modality_rubric}\n\n"
+        + ("两份 MP3 仅供试听，探针来自转码前的完整 PCM。不得按试听编码推断音源码率。\n" if ext == "mp3" else "")
+        + "两样本各自保留全长。分段连续播放至尾声，仅实际完成审听或审看后才填对应 specimen_X_review_complete=true。"
+        "工具失败、仅看探针或漏段必须填 false，该场作废重试。仅报告真实观察，不猜来源。\n"
         f"前置确定性物理探针客观读数：\n{telemetry}\n\n"
         "评审与反馈硬规则：\n"
-        "1. Gate 1 一票否决（各自样本独立判定）：仅当出现严重硬穿帮（画面溶变消失/多肢畸变/超185ms严重音画剥离/刺耳破音爆音/人声严重吞字乱码/结构中途腰斩断裂）时 triggered 才设为 true。\n"
+        "1. Gate 1 独立判定。画面溶变消失、多肢畸变、超185ms严重音画剥离、刺耳破音、严重吞字乱码、反复误唱制作指令或结构中途断裂等硬伤触发 triggered=true，写明实际证据。\n"
         "2. 对每个样本独立按 1.0~5.0（支持 0.5 半分档）打分并给出分轴与总体 GSB（若两者同属商业达标大师水准难分高下，允许判 Same_Tier_Tie）。\n"
         "3. 如果任一样本暴露了 AI 生成感或品质弱项，必须在 `specimen_X_detection_tells` 中明确指出【为什么会被识破的具体破绽证据】，并在 `industrial_optimization_prescriptions` 中给出面向【纯内生 0->1 上游锚点 / 异构模型分工路由 / 极简正向物理与声学口令】的可迁移优化方案（严禁建议上传原片/原曲照抄，严禁开出‘把第282帧移48像素、第1.2秒改音量’这类反工业过拟合微操指令）！"
     )
@@ -651,14 +738,12 @@ def _isolated_judge_codex_cmd(room_dir: Path, images: list[Path], schema_p: Path
         "-c", 'model_reasoning_effort="high"',
         "--enable", "file_backed_tool_audio",
         "-c", 'approval_policy="never"',
-        "-c", "mcp_servers.rhTV.enabled=false",
-        "-c", "mcp_servers.runninghub.enabled=false",
-        "-c", "mcp_servers.Knowledge.enabled=false",
-        "-c", "mcp_servers.Dcode.enabled=false",
-        "-c", "mcp_servers.zentao_delivery.enabled=false",
         "--ephemeral", "--skip-git-repo-check", "-s", "read-only",
         "-C", str(room_dir),
     ]
+    for server in ("rhTV", "runninghub", "Knowledge", "Dcode", "zentao_delivery", "gitnexus",
+                   "gitnexus-hy-space", "openaiDeveloperDocs", "node_repl"):
+        cmd += ["-c", f"mcp_servers.{server}.enabled=false"]
     for img in images:
         cmd += ["-i", str(img)]
     cmd += ["--output-schema", str(schema_p), "-o", str(out_json), prompt]
@@ -677,31 +762,46 @@ def run_single_judge_room(
     s2_opt: dict[str, Any],
     out_json: Path,
 ) -> dict[str, Any]:
-    room_dir = Path(tempfile.mkdtemp(prefix=f"arena_{modality}_{room_tag}_"))
-    schema_p = room_dir / f"schema_{uuid.uuid4().hex[:8]}.json"
-    try:
-        shutil.copy2(s1_media, room_dir / f"Specimen_1.{ext}")
-        shutil.copy2(s2_media, room_dir / f"Specimen_2.{ext}")
-        shutil.copy2(s1_probe_png, room_dir / "Specimen_1_Probe.png")
-        shutil.copy2(s2_probe_png, room_dir / "Specimen_2_Probe.png")
-        os.utime(room_dir / f"Specimen_1.{ext}", (1765600000, 1765600000))
-        os.utime(room_dir / f"Specimen_2.{ext}", (1765600000, 1765600000))
-
-        schema_p.write_text(json.dumps(JUDGE_SCHEMA, ensure_ascii=False, indent=2), encoding="utf-8")
-        prompt = build_judge_prompt(modality, ext, s1_opt, s2_opt)
-        subprocess.run(
-            _isolated_judge_codex_cmd(
-                room_dir,
-                [room_dir / "Specimen_1_Probe.png", room_dir / "Specimen_2_Probe.png"],
-                schema_p,
-                out_json,
-                prompt,
-            ),
-            check=True,
-        )
-        return json.loads(out_json.read_text(encoding="utf-8"))
-    finally:
-        shutil.rmtree(room_dir, ignore_errors=True)
+    prompt = build_judge_prompt(modality, ext, s1_opt, s2_opt)
+    timeout = int(os.environ.get("ARENA_JUDGE_TIMEOUT_SEC", "300"))
+    if timeout <= 0:
+        raise ValueError("ARENA_JUDGE_TIMEOUT_SEC must be positive")
+    for attempt in range(3):
+        # A fresh room and a private result file prevent order, model and stale-response leakage.
+        with tempfile.TemporaryDirectory(prefix="arena_") as td:
+            room = Path(td)
+            probes = [room / f"Specimen_{n}_Probe.png" for n in (1, 2)]
+            for i, (media, png) in enumerate(((s1_media, s1_probe_png), (s2_media, s2_probe_png))):
+                for src, dst in ((media, room / f"Specimen_{i+1}.{ext}"), (png, probes[i])):
+                    shutil.copyfile(src, dst)
+                    os.utime(dst, (1765600000, 1765600000))
+            schema, answer = room / "schema.json", room / "answer.json"
+            schema.write_text(json.dumps(JUDGE_SCHEMA), encoding="utf-8")
+            cmd = _isolated_judge_codex_cmd(room, probes, schema, answer, prompt)
+            try:
+                with subprocess.Popen(cmd, cwd=room, start_new_session=True, stdout=subprocess.DEVNULL) as proc:
+                    try:
+                        status = proc.wait(timeout=timeout)
+                    except subprocess.TimeoutExpired:
+                        try:
+                            os.killpg(proc.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        proc.wait()
+                        raise
+                if status:
+                    raise ValueError(f"Judge exited {status}")
+                review = json.loads(answer.read_text(encoding="utf-8"))
+                _check_review(review)
+            except (subprocess.TimeoutExpired, FileNotFoundError, ValueError, KeyError, TypeError) as exc:
+                reason = "timeout" if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
+                if attempt == 2:
+                    raise RuntimeError(f"{room_tag}: no valid review after 3 attempts ({reason})") from None
+                print(f"{room_tag}: {reason}, retrying", file=sys.stderr)
+                time.sleep(2 ** attempt)
+                continue
+            _save_json(out_json, review)
+            return review
 
 
 def map_vote(vote: str, s1_is_cand: bool) -> str:
@@ -717,52 +817,66 @@ def combine_votes(v1: str, v2: str) -> str:
         return v1
     pair = {v1, v2}
     if pair == {"REMAKE_BETTER", "ORIGINAL_BETTER"}:
-        return "TIE"
+        return "SPLIT"
     if "REMAKE_BETTER" in pair and "TIE" in pair:
         return "REMAKE_EDGE_OR_TIE"
     return "ORIGINAL_EDGE_OR_TIE"
 
 
-def run_blind_arena(modality: str, ref_path: Path, cand_path: Path, round_id: str, out_dir: Path) -> dict[str, Any]:
+def _pair_digest(paths: list[Path], settings: tuple) -> str:
+    digest = hashlib.sha256(json.dumps(settings, sort_keys=True).encode())
+    for path in paths:
+        with path.open("rb") as f:
+            digest.update(hashlib.file_digest(f, "sha256").digest())
+    return digest.hexdigest()
+
+
+def run_blind_arena(modality: str, ref_path: Path, cand_path: Path, round_id: str, out_dir: Path,
+                    min_mp3_kbps: int = 0, resume: bool = False) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    pre_veto = run_pre_arena_hard_spec_veto(modality, ref_path, cand_path, max_dur_err=0.15)
-    target_dur = min(probe_duration(ref_path), probe_duration(cand_path))
+    verdict_p = out_dir / "blind_arena_verdict.json"
+    order1, order2 = out_dir / "judge_order1_ref_first.json", out_dir / "judge_order2_cand_first.json"
+    settings = (round_id, modality, min_mp3_kbps)
+    paths = [Path(__file__), ref_path, cand_path, order1, order2]
+    if resume and verdict_p.is_file() and all(p.is_file() for p in paths):
+        try:
+            cached = json.loads(verdict_p.read_text(encoding="utf-8"))
+            key = cached.pop("cache_key")
+            if not cached["gate1_hard_veto"]["needs_review"] and key == _pair_digest(paths, (*settings, cached)):
+                return dict(cached, cache_key=key)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            pass  # Incomplete, outdated or corrupt result. Never trust the folder name alone.
+
+    pre_veto = run_pre_arena_hard_spec_veto(modality, ref_path, cand_path, min_mp3_kbps=min_mp3_kbps,
+                                             prepared_dir=out_dir)
+    if not pre_veto["passed"]:
+        verdict = {"round_id": round_id, "modality": modality, "final_passed": False,
+                   "pre_arena_hard_spec_veto": pre_veto, "gate1_hard_veto": {"passed": False}}
+        _save_json(verdict_p, verdict)
+        return verdict
+
     ext = "mp4" if modality == "video" else "wav"
-    target_lufs = -14.0 if modality == "music" else -18.0
-
-    ref_norm = out_dir / f"Normalized_Ref.{ext}"
-    cand_norm = out_dir / f"Normalized_Cand.{ext}"
-
+    ref_norm, cand_norm = (out_dir / f"Normalized_{name}.{ext}" for name in ("Ref", "Cand"))
+    ref_png, cand_png = (out_dir / f"{name}_Probe.png" for name in ("Ref", "Cand"))
     if modality == "video":
-        ref_gain = normalize_video_specimen(ref_path, ref_norm, target_dur, target_lufs)
-        cand_gain = normalize_video_specimen(cand_path, cand_norm, target_dur, target_lufs)
-        ref_p1, cand_p2 = out_dir / "Ref_Probe_S1.png", out_dir / "Cand_Probe_S2.png"
-        cand_p1, ref_p2 = out_dir / "Cand_Probe_S1.png", out_dir / "Ref_Probe_S2.png"
-        ref_opt = analyze_video_probes_and_macro(ref_norm, "Specimen_1", ref_p1)
-        cand_opt = analyze_video_probes_and_macro(cand_norm, "Specimen_2", cand_p2)
-        analyze_video_probes_and_macro(cand_norm, "Specimen_1", cand_p1)
-        analyze_video_probes_and_macro(ref_norm, "Specimen_2", ref_p2)
+        ref_gain = normalize_video_specimen(ref_path, ref_norm, probe_duration(ref_path))
+        cand_gain = normalize_video_specimen(cand_path, cand_norm, probe_duration(cand_path))
+        ref_opt = analyze_video_probes_and_macro(ref_norm, "Specimen", ref_png)
+        cand_opt = analyze_video_probes_and_macro(cand_norm, "Specimen", cand_png)
     else:
-        ref_gain = normalize_audio_specimen(ref_path, ref_norm, target_dur, target_lufs)
-        cand_gain = normalize_audio_specimen(cand_path, cand_norm, target_dur, target_lufs)
-        ref_p1, cand_p2 = out_dir / "Ref_Probe_S1.png", out_dir / "Cand_Probe_S2.png"
-        cand_p1, ref_p2 = out_dir / "Cand_Probe_S1.png", out_dir / "Ref_Probe_S2.png"
-        ref_opt = analyze_audio_probes_and_spectrogram(ref_norm, "Specimen_1", ref_p1)
-        cand_opt = analyze_audio_probes_and_spectrogram(cand_norm, "Specimen_2", cand_p2)
-        analyze_audio_probes_and_spectrogram(cand_norm, "Specimen_1", cand_p1)
-        analyze_audio_probes_and_spectrogram(ref_norm, "Specimen_2", ref_p2)
+        ref_gain = normalize_audio_specimen(ref_path, ref_norm, probe_duration(ref_path), -14 if modality == "music" else -18)
+        ref_opt = analyze_audio_probes_and_spectrogram(ref_norm, "Specimen", ref_png)
+        cand_gain = pre_veto["metrics"]["gain_db"]
+        cand_opt = {k: pre_veto["metrics"][k] for k in ref_opt}  # No model/codec identity in the room.
+        if max(ref_norm.stat().st_size, cand_norm.stat().st_size) > 10 * 1024**2:
+            ref_norm, cand_norm = audition_copy(ref_norm), audition_copy(cand_norm)
+            ext = "mp3"
 
+    ref = (ref_norm, ref_png, ref_opt)
+    cand = (cand_norm, cand_png, cand_opt)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        f1 = pool.submit(
-            run_single_judge_room, "order1", modality, ext,
-            ref_norm, ref_p1, ref_opt, cand_norm, cand_p2, cand_opt,
-            out_dir / "judge_order1_ref_first.json",
-        )
-        f2 = pool.submit(
-            run_single_judge_room, "order2", modality, ext,
-            cand_norm, cand_p1, cand_opt, ref_norm, ref_p2, ref_opt,
-            out_dir / "judge_order2_cand_first.json",
-        )
+        f1 = pool.submit(run_single_judge_room, "order1", modality, ext, *ref, *cand, order1)
+        f2 = pool.submit(run_single_judge_room, "order2", modality, ext, *cand, *ref, order2)
         r1, r2 = f1.result(), f2.result()
 
     cand_scores = {
@@ -786,21 +900,22 @@ def run_blind_arena(modality: str, ref_path: Path, cand_path: Path, round_id: st
 
     veto1 = bool(r1["specimen_2_hard_veto"]["triggered"])
     veto2 = bool(r2["specimen_1_hard_veto"]["triggered"])
-    veto_confirmed = bool((veto1 and veto2) or (not pre_veto["passed"]))
-    veto_reasons = list(dict.fromkeys(pre_veto["reasons"] + r1["specimen_2_hard_veto"]["reasons"] + r2["specimen_1_hard_veto"]["reasons"]))
+    veto_reasons = list(dict.fromkeys(reason for v in (r1["specimen_2_hard_veto"], r2["specimen_1_hard_veto"])
+                                     if v["triggered"] for reason in v["reasons"]))
 
     turing_tie_or_win = overall_gsb in ("REMAKE_BETTER", "TIE", "REMAKE_EDGE_OR_TIE")
-    commercial_parity = cand_w >= 4.10 and all(v >= 3.80 for v in cand_scores.values()) and (ref_w - cand_w) <= 0.40
-    final_passed = bool((not veto_confirmed) and (turing_tie_or_win or commercial_parity))
+    final_passed = not (veto1 or veto2) and turing_tie_or_win
 
     verdict = {
         "modality": modality,
         "round_id": round_id,
         "final_passed": final_passed,
+        "audition_format": ext,
         "pre_arena_hard_spec_veto": pre_veto,
         "gate1_hard_veto": {
-            "passed": not veto_confirmed,
-            "confirmed_by_both_orders": veto_confirmed,
+            "passed": not (veto1 or veto2),
+            "confirmed_by_both_orders": veto1 and veto2,
+            "needs_review": veto1 != veto2,
             "veto_reasons": veto_reasons,
         },
         "deterministic_physical_probes": {
@@ -824,9 +939,8 @@ def run_blind_arena(modality: str, ref_path: Path, cand_path: Path, round_id: st
             dict.fromkeys(r1["industrial_optimization_prescriptions"] + r2["industrial_optimization_prescriptions"])
         ),
     }
-    verdict_p = out_dir / "blind_arena_verdict.json"
-    verdict_p.write_text(json.dumps(verdict, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(json.dumps(verdict, ensure_ascii=False, indent=2))
+    verdict["cache_key"] = _pair_digest(paths, (*settings, verdict))
+    _save_json(verdict_p, verdict)
     return verdict
 
 
@@ -837,29 +951,36 @@ def run_multi_blind_tournament(
     round_id: str,
     out_dir: Path,
     ledger_path: Path | None = None,
+    min_mp3_kbps: int = 0,
 ) -> dict[str, Any]:
     """Evaluates all surviving candidate models against the reference quality benchmark and halves the pool."""
     out_dir.mkdir(parents=True, exist_ok=True)
     eliminated_pre: list[dict[str, Any]] = []
-    survivors: list[tuple[str, Path]] = []
-
-    for model_code, cpath in cand_pairs:
-        pv = run_pre_arena_hard_spec_veto(modality, ref_path, cpath, max_dur_err=0.15, model_code=model_code, ledger_path=ledger_path, round_id=round_id)
-        if pv["passed"]:
-            survivors.append((model_code, cpath))
-        else:
-            eliminated_pre.append(pv)
-
+    eliminated_hard: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
-    for model_code, cpath in survivors:
-        sub_dir = out_dir / re.sub(r"[^A-Za-z0-9_.-]+", "_", model_code)
-        verdict = run_blind_arena(modality, ref_path, cpath, f"{round_id}_{model_code}", sub_dir)
+    folders = [re.sub(r"[^A-Za-z0-9_.-]+", "_", mc) for mc, _ in cand_pairs]
+    if len(set(folders)) != len(folders) or any(s in ("", ".", "..") for s in folders):
+        raise ValueError("Candidate IDs must resolve to distinct subdirectories")
+    # One pair at a time. Do not halve or mutate the ledger until both rooms of every pair are valid.
+    for (model_code, cpath), folder in zip(cand_pairs, folders):
+        verdict = run_blind_arena(modality, ref_path, cpath, f"{round_id}_{model_code}", out_dir / folder,
+                                  min_mp3_kbps=min_mp3_kbps, resume=True)
+        pv, gate = verdict["pre_arena_hard_spec_veto"], verdict["gate1_hard_veto"]
+        if not pv["passed"]:
+            eliminated_pre.append(dict(pv, model_code=model_code))
+            continue
+        if gate["needs_review"]:
+            raise RuntimeError(f"{model_code}: conflicting hard veto, recheck before ranking")
+        if not gate["passed"]:
+            eliminated_hard.append({"model_code": model_code, "reasons": gate["veto_reasons"]})
+            continue
         g2 = verdict["gate2_swap_debiased_gsb"]
         ax = g2["candidate_5axis_scores"]
         best_axis = max(ax.items(), key=lambda kv: kv[1])[0]
         results.append({
             "model_code": model_code,
             "candidate_path": str(cpath),
+            "audition_format": verdict["audition_format"],
             "weighted_score": g2["candidate_weighted_score_1_to_5"],
             "overall_gsb": g2["debiased_overall_gsb"],
             "final_passed": verdict["final_passed"],
@@ -877,31 +998,40 @@ def run_multi_blind_tournament(
     if ledger_path:
         ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {"candidate_pool": []}
         pool_map = {e.get("model_code"): e for e in ledger.setdefault("candidate_pool", []) if e.get("model_code")}
-        for idx, item in enumerate(kept):
+        for item in [*results, *eliminated_pre, *eliminated_hard]:
             mc = item["model_code"]
             ent = pool_map.setdefault(mc, {"model_code": mc})
-            ent["status"] = "ACTIVE_CHAMPION" if (len(kept) == 1 and idx == 0) else "ACTIVE_SURVIVOR"
-            ent["last_blind_score"] = item["weighted_score"]
-            ent["strongest_axis"] = item["strongest_axis"]
-        for item in halved_out:
-            mc = item["model_code"]
-            ent = pool_map.setdefault(mc, {"model_code": mc})
-            ent["status"] = "ELIMINATED_PERMANENTLY"
-            ent["eliminated_at"] = round_id
-            ent["elimination_reason"] = f"Successive Halving out-ranked in blind evaluation (score={item['weighted_score']})"
-            ent["last_blind_score"] = item["weighted_score"]
-        ledger["candidate_pool"] = list(pool_map.values())
-        ledger["last_tournament_round"] = round_id
-        ledger_path.write_text(json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8")
+            skipped = item in eliminated_pre
+            ent["last_pre_veto"] = "FAILED" if skipped else "PASSED"
+            ent.setdefault(round_id, {}).update(passed=not skipped, blind_status="SKIPPED_PRE_VETO" if skipped else "COMPLETED")
+            ent["final_passed"] = item.get("final_passed", False)
+            ent["last_blind_score"] = item.get("weighted_score")
+            ent["last_overall_gsb"] = item.get("overall_gsb")
+            ent["strongest_axis"] = item.get("strongest_axis")
+            if item in kept:
+                ent["status"] = "ACTIVE_CHAMPION" if len(kept) == 1 else "ACTIVE_SURVIVOR"
+                ent.pop("eliminated_at", None)
+                ent.pop("elimination_reason", None)
+            else:
+                ent["status"] = "ELIMINATED_PERMANENTLY"
+                ent["eliminated_at"] = round_id
+                ent["elimination_reason"] = ("Successive halving" if item in halved_out else
+                                             "; ".join(item["reasons"]) or "Confirmed hard veto")
+        ledger.update(candidate_pool=list(pool_map.values()), last_tournament_round=round_id,
+                      last_pre_veto_round=round_id, blind_status="COMPLETED",
+                      pre_veto_eliminated=[r["model_code"] for r in eliminated_pre],
+                      pre_veto_survivors=[r["model_code"] for r in results + eliminated_hard])
+        _save_json(ledger_path, ledger)
 
     summary = {
         "round_id": round_id,
         "modality": modality,
         "pre_veto_eliminated": eliminated_pre,
+        "hard_veto_eliminated": eliminated_hard,
         "surviving_promoted": kept,
         "halving_eliminated": halved_out,
     }
-    (out_dir / "multi_blind_tournament_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    _save_json(out_dir / "multi_blind_tournament_summary.json", summary)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return summary
 
@@ -1276,6 +1406,9 @@ def main() -> None:
     p_jud.add_argument("--cand", type=Path, required=True)
     p_jud.add_argument("--round-id", default=f"round_{uuid.uuid4().hex[:6]}")
     p_jud.add_argument("--out-dir", type=Path, default=None)
+    for command in (p_veto, p_multi, p_jud):
+        command.add_argument("--min-mp3-kbps", type=int, default=0,
+                             help="Enforce the selected native MP3 tier on original downloads before WAV conversion")
 
     p_vsk = sub.add_parser("validate-skill", help="Validate Skill files against Meta-RSI safety, anti-overfitting & bloat gates")
     p_vsk.add_argument("--skill-dir", type=Path, default=SKILL_ROOT)
@@ -1337,6 +1470,7 @@ def main() -> None:
         res = run_pre_arena_hard_spec_veto(
             args.modality, args.ref.resolve(), args.cand.resolve(),
             max_dur_err=args.max_dur_err, model_code=args.model_code,
+            min_mp3_kbps=args.min_mp3_kbps,
             ledger_path=args.ledger.resolve() if args.ledger else None, round_id=args.round_id,
         )
         print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -1354,11 +1488,16 @@ def main() -> None:
         run_multi_blind_tournament(
             args.modality, args.ref.resolve(), pairs, args.round_id, out_d.resolve(),
             ledger_path=args.ledger.resolve() if args.ledger else None,
+            min_mp3_kbps=args.min_mp3_kbps,
         )
 
     elif args.cmd == "blind-judge":
         out_d = args.out_dir or (Path.cwd() / "workspace" / "blind_eval" / args.round_id)
-        run_blind_arena(args.modality, args.ref.resolve(), args.cand.resolve(), args.round_id, out_d.resolve())
+        verdict = run_blind_arena(args.modality, args.ref.resolve(), args.cand.resolve(), args.round_id, out_d.resolve(),
+                                  min_mp3_kbps=args.min_mp3_kbps)
+        print(json.dumps(verdict, ensure_ascii=False, indent=2))
+        if not verdict["pre_arena_hard_spec_veto"]["passed"]:
+            sys.exit(1)
 
     elif args.cmd == "validate-skill":
         errs = validate_skill_directory(args.skill_dir.resolve(), args.workspace.resolve() if args.workspace else None)

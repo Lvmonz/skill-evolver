@@ -8,11 +8,11 @@
 
 ### 1. 纯内生 `0→1` 拓扑红线（严禁上传外部原素材）
 - **禁用外部参考上传**：在逆向工作流中**绝对禁止**使用 `canvas_media_upload` 上传原参考片、原音频或本地分离出的分轨/截帧去喂给下游节点！
-- **多模型参考槽的唯一合法接法**：凡带有图片/音频输入槽的生成节点（如 `image-image-*`、`start-video-*`、`text-music-rhart-audio-suno-v6-inspo`、`audio-audio-mureka-ai-mureka-v8`、`audio-audio-rhart-audio-voice-clone`），其输入媒体**必须 100% 来自同一画布内上游纯文生节点（`Text-to-X`）通过 `canvas_edge_connect` 连线传入的原生生成产物**，保证整条工作流仅输入新选题文本即可从 0 到 1 独立运行。
+- **媒体槽只接同画布产物**。从纯文生节点出发，经 `canvas_edge_connect` 或 `inputs.add` 接力。回读 `edges` 与目标 `data.inputs` 核对来源、去向和上游成功状态。禁止把 URL、本地路径或 `referenceId / vocalId / melodyId / instrumentalId` 直接填进生成参数。换题时重跑上游。
 
 ### 2. 三阶漏斗扩筛与收敛机制（`model_tournament_ledger.json`）
-1. **`G0` 全可用家族动态入池**：调用 `canvas_model_search(type=<"video"|"audio">, all=true)` 获取当前账号全部 `available=true` 模型，合并同代冗余小版本后，将**所有异构模型家族**按 `P0（旗舰主力）/ P1（异构专长挑战者）/ P2（高速打样或专项辅助）` 全量注册入账本，在代表性魔鬼切片（Canary Anchor）或省流全曲档上用**同一套模型无关基础物理基因组**最大化首轮实测覆盖。
-2. **硬规格前置淘汰 + `Successive Halving` 连续减半**：每轮先过 `pre-veto` 秒杀残次模型（时长误差 `>15%`、破音削波、动态砖墙压扁），再经 `multi-blind-rank` 隔离评委真耳/原寸盲评，**每轮淘汰后 `50%` 模型**，同时提取存活模型的单科专长 `specialty_tags`。
+1. **`G0` 逐项核对目录**。用 `canvas_model_search(type=<"video"|"audio">, all=true)` 查到末页，将可用代码按 P0 主力、P1 异构挑战、P2 辅助分组，合并的旧版记 `also_covers`。优先实测不同架构和输入方式。未测项标 `RESERVE_UNTESTED` 并说明原因，区分歌曲与同品牌短音频入口。
+2. **先实测再减半**。按模型查询实时 Schema，核对可写字段、类型、枚举和必填项，回读验证。多输出预先固定取样，协作链单独参赛，组件不重复计分。用下载原件过 `pre-veto`，双场有效后再由 `multi-blind-rank` 保留前半。
 3. **`G1+` 异构多模型协作 DAG vs 冠军单点深挖**：
    - **纵向分层接力（Pipeline Relay）**：上游专长模型文生干净锚点（定妆/母板/纯器乐动机/合成音色卡）→ 下游旗舰模型渲染主干 → 后置原生超分节点提清；
    - **横向分段专精（Segment Specialist）**：常规固定/铺垫段路由给高性价比优胜模型，复杂物理交互/戏腔爆发高潮段路由给高上限旗舰优胜模型，`1.0x` 硬切总装；
@@ -60,15 +60,15 @@
 | :--- | :--- | :--- | :--- |
 | **P0** | `text-music-rhart-audio-suno-v6-custom` | 长程多幕曲式（`[Intro]..[Outro]`）遵从度极稳，直出 `48kHz WAV`，时长控制精准 | 必填 `title, prompt(结构化歌词), tags(风格)`；支持原生 `negativeTags, styleWeight, weirdnessConstraint, duration(10-360), audioFormat="wav", vocalGender="m"/"f"` |
 | **P0** | `text-music-rhart-audio-suno-v6-wild-custom` | 戏剧张力、戏腔翻高、强动态反差与跨流派融合上限更高 | 字段同 `V6 Custom`（`autoLyrics="false"`）；适合强情绪爆发与戏曲/民乐融合正面赛马 |
-| **P1** | `text-music-mureka-ai-mureka-v9`<br>`text-music-mureka-ai-mureka-o2` | 昆仑万维 `MusiCoT` 音乐思维链架构，原声器乐声部干净通透 | 可编辑 `lyrics(必填), prompt(风格<=1024)`；全曲声部清晰度强力挑战者 |
+| **P1** | `text-music-mureka-ai-mureka-v9`<br>`text-music-mureka-ai-mureka-o2` | 分别登记、独立比较编曲与分句 | `lyrics` 放唱词，`prompt` 放风格（≤1024 字符）。只读素材 ID 留空 |
 | **P1 (上游锚点)** | `text-audio-mureka-ai-mureka-v9` *(纯伴奏)* | 纯民乐/管弦器乐动机极其干净、零人声伪影 | 仅 `prompt` 可编辑；除独立赛马 BGM 外，**可作为 `Suno V6 Inspo` 或 `Mureka V8 Extend` 的 100% 纯内生上游器乐动机发生器**！ |
-| **P1 (协同接力)** | `text-music-rhart-audio-suno-v6-inspo`<br>`audio-audio-mureka-ai-mureka-v8` *(续写)* | 接收上游音频锚点锁死调式、配器织体与前奏声场 | **严禁上传原曲或原曲伴奏！** 仅允许通过画布连线接收上游 `Mureka V9 BGM` 或 `Suno Mini` 纯文生出的原创动机音频，配 `audioWeight=0.70~0.85` 协同渲染全曲 |
-| **P1** | `text-audio-bytedance-doubao-seed-audio-1.5` | 中文声学唱腔与空间感自然 | 适合短段戏腔唱段或特色人声广筛对照 |
-| **P2** | `text-music-rhart-audio-suno-v6-mini-custom`<br>`text-music-rhart-audio-suno-v5.5-custom`<br>`text-music-rhart-audio-music-2.5` | `V6 Mini` 适合低成本快速探路；`music-2.5` 中文咬字正但易直出压缩 MP3 及砍时长 | 纳入 `G0` 广筛池实测，但必须严过 `pre-veto`（凡时长缩水 `>15%` 或糊高频立刻永久淘汰，禁入后续轮次） |
+| **P1 (协同接力)** | `text-music-rhart-audio-suno-v6-inspo`<br>`audio-audio-mureka-ai-mureka-v8` | 上游先文生器乐，再经同画布音频边驱动全曲或续写 | Inspo 的 `audioUrls` 靠连线满足，勿手填。用 `version / audioWeight / weirdness` 和 `vocalGender="Male"/"Female"`，勿套用 Custom 的 `duration / weirdnessConstraint / m,f` |
+| **P1** | `text-music-bytedance-doubao-seed-audio-1.0`<br>`text-audio-bytedance-doubao-seed-audio-1.5` | 歌曲与短唱段分别评估 | 按实际输入、可控歌词与可用时长决定是否进入全曲池 |
+| **P2** | `text-music-rhart-audio-suno-v6-mini-custom`<br>`text-music-rhart-audio-suno-v5.5-custom`<br>`text-music-rhart-audio-music-2.5` | 前两者作成本对照，Music 2.5 测咬字 | Music 2.5 的 `lyrics` 只放唱词和短曲式标签，说明进 `prompt`。`bitrate / sampleRate` 默认数值可能偏低，按可用枚举显式传字符串，如 `"256000" / "44100"`，核对下载原件 |
 
 ---
 
 ## 四、`rhTV` 画布 API 必填铁律
 1. 先调 `canvas_project_use(id=<canvasId>)` 获取 `contextId`；
 2. 所有写操作 `commandId`、`operationId` 与运行 `runRequestId` **必须使用 Python 3.14 标准 `uuid.uuid7()` 字符串**；
-3. `billingScope` 统一传 `{ type: "personal" }`（注：`canvas_node_estimate` 显示的 `CNY 0.54` 为平台内部积分折算面值，实际扣减个人积分 `remain_points` 约 `54` 分，`remainMoney` 现金钱包保持 `0` 消耗；首单运行前后须通过 `accountStatus` 双重核验）。
+3. `billingScope` 用 `{type: "personal"}`。首单前后查 `accountStatus`，按作业 ID 核对个人积分与 `remainMoney`，区分并发消费和预估折算面值。限流先查 `run_request_get`，仅在 `NOT_ACCEPTED` 且 `safeToRetrySameRequestId=true` 时沿用原请求 ID 重试。

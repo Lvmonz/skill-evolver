@@ -34,7 +34,7 @@ python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_
    - 调用 `mcp__rhTV__canvas_model_search(type=..., all=true)` 枚举全部 `available=true` 的异构模型家族，按 `P0 / P1 / P2` 优先级全量写入 `workspace/rsi/model_tournament_ledger.json`；
    - 审看/聆听原作提取**可迁移物理/声学与结构配方**（**严禁照搬原作像素、干声分轨或受版权保护的原词原旋律，严禁向 `rhTV` 上传任何原素材及其衍生切片！**）；
    - 构建不绑定单一模型私有黑话的通用基因组 `genome_G0.json`（必过 `validate-prompts`），在魔鬼测试切片（Canary Anchor）或省流全曲档上对池内各异构模型家族尽可能广泛地并行打样；
-   - 每个产出先跑 `multimodal_blind_arena.py pre-veto` 硬规格淘汰器（直接秒杀时长缩水 `>15%`、破音削波、动态砖墙压扁的残次模型），存活候选送入 `multi-blind-rank`。
+   - 正式下载原件先跑 `pre-veto`。有 MP3 约定档位时，预检、排名和决胜均传 `--min-mp3-kbps <档位>`。仅对原始 MP3 生效，未指定时记录码率。已转 WAV 不能反证原始码率，局部限频须分段复听。
 
 2. **`G1..G_m` · 基于双盲 RSI 缩小模型范围与 `0→1` 异构多模型协同态（Successive Halving & Pure 0→1 Collaboration）**：
    - 依据评委盲评排名与单科专长 `specialty_tags`，每轮将后 `50%` 弱势模型标记为 `ELIMINATED_PERMANENTLY`；
@@ -52,8 +52,9 @@ python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_
 评委严禁考核“复刻品与原作某一帧动作或某一句旋律音高是否一模一样”，**必须以「同一流派/题材下的两件独立商业作品，哪一件达到了真人大师实拍/顶级录音室水准，哪一件露出了 AI 廉价破绽」为唯一准绳**：
 
 - **五维权重（`1.0~5.0` 分）**：`axis_1_deep_texture (25% 光学/声学材质真实度与模拟滚降)`、`axis_2_identity_world (20% 角色/声线与空间调性恒定)`、`axis_3_physics_dynamics (20% 物理因果/演奏微律动与 Crest 动态起伏)`、`axis_4_structure_emotion (20% 叙事钩子/多幕曲式呼吸与感染力)`、`axis_5_sync_coherence (15% 瞬态同步/咬字清晰度与声场融合)`。
-- **多候选赛马附加裁决（`multi-blind-rank`）**：对匿名候选集给出去偏总分排名、淘汰名单（`ELIMINATE`）、单科长板标签（`specialty_tags`）及**纯内生异构协作组队处方（`collaboration_prescription`）**。
-- **对抗通关判据（Exit Criteria）**：正反双考场 `gate1_hard_veto.passed == true`，且 `debiased_overall_gsb` 达到 **`"REMAKE_BETTER"`**、**`"TIE"`** 或 **`"REMAKE_EDGE_OR_TIE"`**（或复刻品五维加权分 `>= 4.10/5.0`、单轴 `>= 3.80` 且与原作分差 `<= 0.40`）。
+- **两侧各保留全长**。音频只加固定增益，禁止截短、限幅和淡变。任一 WAV 超过 10 MiB，两侧均用去元数据的 320 kb/s MP3 试听，探针仍取未压缩的 PCM。候选逐对评审，正反序最多并行两场。
+- **两名评委都须完整审听或审看两份样本**。工具失败、占位评分、输出不全或超时（`ARENA_JUDGE_TIMEOUT_SEC` 默认 300）换新沙箱，最多 3 次。缺评或单场硬否决时停止减半。重跑同轮仅复用输入、脚本和双场记录均未变且无待复核项的裁决。
+- **最终放行须双场均无硬否决**，且 `debiased_overall_gsb` 为 `REMAKE_BETTER / TIE / REMAKE_EDGE_OR_TIE`。一胜一负记 `SPLIT`，不计平局。按排名减半，保留单科长板和异构组队建议。
 
 ---
 
