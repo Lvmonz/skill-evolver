@@ -774,15 +774,160 @@ def build_judge_prompt(modality: str, ext: str, opt_s1: dict[str, Any], opt_s2: 
     }[modality]
 
     return (
-        "你是物理隔离双盲考场中的顶尖品控总监（评委 Subagent）。不要读取任何外部本地 SKILL 文件。\n"
-        "【反照抄评审铁律】：两份样本是同一流派与制作范式下的独立作品。严禁考核两者是否逐帧/逐音符旋律雷同！只按『哪一件达到了真人大师实拍/顶级录音室水准，哪一件暴露了 AI 廉价生成感或压缩残次感』公正评判！\n"
+        "你是物理隔离双盲考场中的【资深总导演与艺术监制（Director & Showrunner Blind Judge Subagent）】。不要读取任何外部本地 SKILL 文件。\n"
+        "【导演视角与反照抄评审铁律】：两份样本是同一流派与制作范式下的独立作品。严禁考核两者是否逐帧/逐音符旋律雷同！只站在总导演审片视角，评判『哪一件真正拍出了纯正目标风格气韵、抓人剧作张力、鲜活角色生命力与可信物理动作调度，哪一件暴露了廉价 AI 塑料感或编剧套路感』！\n"
+        "【细枝末节豁免硬禁令】：严禁纠结不影响成片观感的细枝末节（如随机粒子轨迹、毫秒/单帧尾数微差、非核心背景静物数量），严禁开出单案微操或具体词汇禁令处方，聚焦决定成片质量的重点导演维度！\n"
         f"{modality_rubric}\n\n"
         f"前置确定性物理探针客观读数：\n{telemetry}\n\n"
         "评审与反馈硬规则：\n"
-        "1. Gate 1 一票否决（各自样本独立判定）：仅当出现严重硬穿帮（画面溶变消失/多肢畸变/超185ms严重音画剥离/刺耳破音爆音/人声严重吞字乱码/结构中途腰斩断裂）时 triggered 才设为 true。\n"
+        "1. Gate 1 一票否决（各自样本独立判定）：仅当出现严重毁片级硬穿帮（画面溶变消失/多肢畸变/超185ms严重音画剥离/刺耳破音爆音/人声严重吞字乱码/结构中途腰斩断裂）时 triggered 才设为 true。\n"
         "2. 对每个样本独立按 1.0~5.0（支持 0.5 半分档）打分并给出分轴与总体 GSB（若两者同属商业达标大师水准难分高下，允许判 Same_Tier_Tie）。\n"
-        "3. 如果任一样本暴露了 AI 生成感或品质弱项，必须在 `specimen_X_detection_tells` 中明确指出【为什么会被识破的具体破绽证据】，并在 `industrial_optimization_prescriptions` 中给出面向【纯内生 0->1 上游锚点 / 异构模型分工路由 / 极简正向物理与声学口令】的可迁移优化方案（严禁建议上传原片/原曲照抄，严禁开出‘把第282帧移48像素、第1.2秒改音量’这类反工业过拟合微操指令）！"
+        "3. 如果任一样本暴露了导演级短板，必须在 `specimen_X_detection_tells` 中指出【影响风格气韵、剧作节奏、角色性格化学反应或物理视听调度的核心问题】，并在 `industrial_optimization_prescriptions` 中给出面向【底层导演叙事机制 / 纯内生 0->1 上游锚点 / 异构模型分工 / 通用物理与声学原则】的可迁移抽象优化方向（严禁任何 One-Shot 单案改词建议，严禁上传原素材照抄，严禁帧号/秒数微操）！"
     )
+
+
+DIRECTOR_ODD_ONE_OUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": [
+        "director_previsualization_review",
+        "suspicion_ranking_most_to_least_synthetic",
+        "predicted_synthetic_specimen",
+        "confidence_0_to_1",
+        "core_directorial_gaps",
+        "generalizable_principle_prescriptions",
+    ],
+    "properties": {
+        "director_previsualization_review": {"type": "string"},
+        "suspicion_ranking_most_to_least_synthetic": {
+            "type": "array",
+            "items": {"type": "string"},
+        },
+        "predicted_synthetic_specimen": {"type": "string"},
+        "confidence_0_to_1": {"type": "number"},
+        "core_directorial_gaps": {"type": "array", "items": {"type": "string"}},
+        "generalizable_principle_prescriptions": {"type": "array", "items": {"type": "string"}},
+    },
+}
+
+
+def build_director_odd_one_out_prompt(specimen_files: list[str], style_brief: str = "") -> str:
+    """
+    Director-Perspective K-Real + 1-Synthetic Blind Judge Prompt:
+    Focuses on style soul, dramaturgy, character agency, and physical staging while strictly prohibiting
+    character-count / punctuation / particle-frequency / frame-modulo nitpicking.
+    """
+    files_str = "、".join(f"`{fn}`" for fn in specimen_files)
+    n_total = len(specimen_files)
+    n_real = max(1, n_total - 1)
+    style_line = f"目标作品风格与导演基调要求：{style_brief}\n" if style_brief else ""
+    return (
+        "你是物理隔离双盲考场中的【资深总导演与内容监制（Director-Perspective Blind Judge）】。严禁访问当前考场目录以外的任何路径。\n"
+        f"当前考场共有 {n_total} 份匿名脱敏作品/分镜工作流样本：{files_str}（其中 {n_real} 份源自真实标杆原片，1 份为新创作样本）。\n"
+        f"{style_line}\n"
+        "【核心审片心智模型 —— 脑内成片预演（Director's Pre-visualization）】：\n"
+        "请不要把自己当成查标点、数字符的文本校对员，而是把每一份工作流在脑海中完整预演为最终渲染出的成片，纯粹站在总导演与观众体感视角审视以下五大重点方向：\n"
+        "1. 风格美学与世界观气韵：光影影调、场景生活烟火气与整体视听基调是否纯正自然，有无生硬拼凑标签或廉价塑料摆拍感；\n"
+        "2. 剧作开场钩子与叙事呼吸感：开场是否迅速立住可看性情境，主线推进与意外插曲是否有自然的节奏起伏与留白（警惕 AI 编剧常见的『为凑结尾包袱反向预设一串精密巧合机关』『段落过度对称工整』或『强行温情说教收尾』）；\n"
+        "3. 角色灵魂与对手戏化学反应：角色是否有鲜明一贯的性格本能、注意力焦点与真实互动反应（试探、失误、愣神或干脆反制），而非按剧本口令机械走位的工具人；\n"
+        "4. 镜头机位调度与动作物理可拍性：机位景别切换是否让观众看清关键施力点与戏剧反应；单镜时长是否装得下该组动作（警惕短镜头硬塞多步连续动作导致成片必糊，或跨镜物体/空间状态断裂穿帮）；\n"
+        "5. 声画空间叙事协同：环境声场与动作接触声、情绪发声是否自然服务于现场感与戏剧节拍。\n\n"
+        "【强制细枝末节豁免铁律（Micro-Trivia Immunity · 绝对禁止作为判假或扣分依据）】：\n"
+        "1. 严禁统计字数均值/标准差、分句数量、句号/分号/冒号差异或虚词（如『了/着/的』）频次；严禁在沙箱中编写或运行任何文本字数、词频或正则统计脚本！\n"
+        "2. 豁免等价表面规格措辞（如 `9:16` 与 `九比十六`、`4:5` 与 `四比五`、『提取』与『提炼』等同义表述对生成画面完全等价，一律视为无差异）；\n"
+        "3. 豁免帧号尾数模数（如帧数能否被 3 或 10 整除）或总时长是否整秒；\n"
+        "4. 允许真实创作中自然存在的不参与后续包袱的生活背景闲笔与合理工序省略；\n"
+        "5. 在 `core_directorial_gaps` 与 `generalizable_principle_prescriptions` 中，只允许指出决定成片观感的【导演/剧作/角色/动作调度层面的本质问题与通用抽象改进原则】，严禁开出『禁用某词、固定字数区间、统一句首前缀』等文字表面处方！"
+    )
+
+
+def run_director_odd_one_out_judge(
+    sandbox_dir: Path,
+    out_verdict_path: Path,
+    style_brief: str = "",
+    judge_cli: str = "codex",
+    judge_agy_model: str = DEFAULT_AGY_JUDGE_MODEL,
+) -> dict[str, Any]:
+    """Run K-Real + 1-Synthetic Blind Judge under strict Director-Perspective & Micro-Trivia Immunity rules."""
+    spec_files = sorted(p.name for p in sandbox_dir.glob("Specimen_*") if p.is_file())
+    if len(spec_files) < 2:
+        raise ValueError(f"Expected >=2 Specimen_* files in {sandbox_dir}, found {spec_files}")
+    spec_ids = [Path(fn).stem for fn in spec_files]
+    schema = json.loads(json.dumps(DIRECTOR_ODD_ONE_OUT_SCHEMA))
+    schema["properties"]["suspicion_ranking_most_to_least_synthetic"]["minItems"] = len(spec_ids)
+    schema["properties"]["suspicion_ranking_most_to_least_synthetic"]["maxItems"] = len(spec_ids)
+    schema["properties"]["suspicion_ranking_most_to_least_synthetic"]["items"]["enum"] = spec_ids
+    schema["properties"]["predicted_synthetic_specimen"]["enum"] = spec_ids
+    prompt = build_director_odd_one_out_prompt(spec_files, style_brief=style_brief)
+
+    def _exec_codex() -> dict[str, Any]:
+        with tempfile.TemporaryDirectory(prefix="director_judge_codex_") as td:
+            td_p = Path(td)
+            for fn in spec_files:
+                shutil.copy2(sandbox_dir / fn, td_p / fn)
+            sp = td_p / "schema.json"
+            op = td_p / "verdict.json"
+            sp.write_text(json.dumps(schema, ensure_ascii=False, indent=2), encoding="utf-8")
+            subprocess.run(_isolated_judge_codex_cmd(td_p, [], sp, op, prompt), check=True)
+            return json.loads(op.read_text(encoding="utf-8"))
+
+    def _exec_agy() -> dict[str, Any]:
+        if not Path(AGY_BIN).exists():
+            raise FileNotFoundError(f"Antigravity CLI not found at {AGY_BIN}")
+        with tempfile.TemporaryDirectory(prefix="director_judge_agy_") as td:
+            td_p = Path(td)
+            for fn in spec_files:
+                shutil.copy2(sandbox_dir / fn, td_p / fn)
+            sp = td_p / "schema.json"
+            sp.write_text(json.dumps(schema, ensure_ascii=False, indent=2), encoding="utf-8")
+            cmd = [
+                AGY_BIN, "-p", prompt, "--model", judge_agy_model, "--effort", "high",
+                "--json-schema", str(sp), "--output-format", "json",
+                "--disable-slash-commands", "--sandbox", "--dangerously-skip-permissions",
+                "--add-dir", str(td_p),
+            ]
+            res = subprocess.run(cmd, cwd=str(td_p), capture_output=True, text=True, check=True)
+            env = _extract_agy_json_envelope(res.stdout)
+            st = env.get("structured_output")
+            if not isinstance(st, dict) or "predicted_synthetic_specimen" not in st:
+                raise RuntimeError(f"Antigravity Director Judge returned invalid schema: {(res.stdout or '')[-500:]}")
+            return st
+
+    mode = judge_cli.strip().lower()
+    if mode in ("agy", "cross") and not Path(AGY_BIN).exists():
+        mode = "codex"
+    if mode == "codex":
+        verdict = _exec_codex()
+    elif mode == "agy":
+        verdict = _exec_agy()
+    elif mode == "cross":
+        vc, va = _exec_codex(), _exec_agy()
+        scores = {sid: 0.0 for sid in spec_ids}
+        for sub_v in (vc, va):
+            rk = sub_v.get("suspicion_ranking_most_to_least_synthetic") or spec_ids
+            cf = max(0.2, min(1.0, float(sub_v.get("confidence_0_to_1", 0.7))))
+            for sid in spec_ids:
+                scores[sid] += (rk.index(sid) if sid in rk else len(spec_ids) // 2) * cf
+        merged_rk = sorted(spec_ids, key=lambda sid: (scores[sid], vc["suspicion_ranking_most_to_least_synthetic"].index(sid)))
+        verdict = {
+            "director_previsualization_review": (
+                f"[Codex Director Judge -> {vc['predicted_synthetic_specimen']}] {vc['director_previsualization_review']}\n\n"
+                f"[Antigravity Director Judge ({judge_agy_model}) -> {va['predicted_synthetic_specimen']}] {va['director_previsualization_review']}"
+            ),
+            "suspicion_ranking_most_to_least_synthetic": merged_rk,
+            "predicted_synthetic_specimen": merged_rk[0],
+            "confidence_0_to_1": round((float(vc["confidence_0_to_1"]) + float(va["confidence_0_to_1"])) / 2.0, 3),
+            "core_directorial_gaps": list(dict.fromkeys(vc["core_directorial_gaps"] + va["core_directorial_gaps"])),
+            "generalizable_principle_prescriptions": list(
+                dict.fromkeys(vc["generalizable_principle_prescriptions"] + va["generalizable_principle_prescriptions"])
+            ),
+        }
+    else:
+        raise ValueError(f"Unsupported judge_cli: {judge_cli}")
+
+    out_verdict_path.parent.mkdir(parents=True, exist_ok=True)
+    out_verdict_path.write_text(json.dumps(verdict, ensure_ascii=False, indent=2), encoding="utf-8")
+    return verdict
 
 
 def _isolated_judge_codex_cmd(room_dir: Path, images: list[Path], schema_p: Path, out_json: Path, prompt: str) -> list[str]:
@@ -1273,8 +1418,103 @@ REQUIRED_SKILL_INVARIANTS = {
 }
 
 
-def validate_skill_directory(skill_dir: Path, workspace_dir: Path | None = None) -> list[str]:
-    """Deterministic Meta-Gate protecting `aigc-reverse-forge` during Outer-Loop self-evolution."""
+ONE_SHOT_HARDCODE_PATTERNS = [
+    (
+        re.compile(r"[❌✗]\s*错误[^→\n]{0,20}[：:]\s*[『「“\"][^』」”\"\n]{10,}[』」”\"]\s*→\s*[✅✓]\s*正确"),
+        "Concrete One-Shot contrast example detected; replace concrete sentence pairs with underlying abstract principles.",
+    ),
+    (
+        re.compile(r"past_caught_tells_to_eliminate|第\s*\d+\s*轮评委(?:指出|反馈|识破)|Specimen_[1-9]\s*(?:在|出现|有)"),
+        "Raw single-round judge feedback leaked directly into rule file; generalize into universal domain principles.",
+    ),
+]
+
+
+def discover_workspace_skills_and_rules(
+    workspace_dir: Path | None,
+    rsi_worktree_dir: Path,
+    extra_skill_dirs: list[Path] | None = None,
+) -> list[dict[str, Any]]:
+    """
+    Discover ALL local Skills & rule files associated with the current workspace task:
+    1. RSI Meta-Skill (`aigc-reverse-forge` isolated worktree)
+    2. Domain Content Creation Skill(s) (`<workspace>/skills/*`, `<workspace>/.agents/skills/*`, or `--target-skills`)
+    3. Workspace-level rule files (`AGENTS.md`, `.agents/rules/*.md`)
+    """
+    registry: list[dict[str, Any]] = []
+    seen_roots: set[Path] = set()
+
+    def _register_skill(root: Path, role: str, domain_scope: str) -> None:
+        rp = root.resolve()
+        if rp in seen_roots or not rp.exists():
+            return
+        seen_roots.add(rp)
+        rule_files = sorted(
+            str(p.relative_to(rp))
+            for p in [rp / "SKILL.md", *(rp / "references").glob("*.md")]
+            if p.is_file()
+        )
+        script_files = sorted(str(p.relative_to(rp)) for p in (rp / "scripts").glob("*.py") if p.is_file())
+        registry.append({
+            "skill_name": rp.name,
+            "role": role,
+            "root_path": str(rp),
+            "domain_scope": domain_scope,
+            "rule_files": rule_files,
+            "script_files": script_files,
+        })
+
+    _register_skill(
+        rsi_worktree_dir,
+        role="rsi_meta_skill",
+        domain_scope="跨模态通用（视频/音频/音乐）对抗评测、导演视角盲审协议、多模型协同路由与自进化元治理规则",
+    )
+
+    candidate_roots: list[Path] = list(extra_skill_dirs or [])
+    if workspace_dir and workspace_dir.exists():
+        for parent_rel in ("skills", ".agents/skills"):
+            sp = workspace_dir / parent_rel
+            if sp.is_dir():
+                for child in sorted(sp.iterdir()):
+                    if child.is_dir() and (child / "SKILL.md").is_file() and child.name != "aigc-reverse-forge":
+                        candidate_roots.append(child)
+
+    for c_root in candidate_roots:
+        # Read frontmatter description if available to summarize domain scope
+        desc_line = "该内容创作流派下跨一切未知选题、自定义角色与场景的通用导演叙事、视听调度与工作流生成规则"
+        sk_md = c_root / "SKILL.md"
+        if sk_md.is_file():
+            head = sk_md.read_text(encoding="utf-8")[:600]
+            m_d = re.search(r"description:\s*(?:>-\s*)?\n?\s*([^\n]+)", head)
+            if m_d and len(m_d.group(1).strip()) >= 12:
+                desc_line = m_d.group(1).strip()[:160]
+        _register_skill(c_root, role="content_creation_skill", domain_scope=desc_line)
+
+    if workspace_dir and workspace_dir.exists():
+        ws_rules = [
+            str(p.resolve())
+            for p in [workspace_dir / "AGENTS.md", *(workspace_dir / ".agents/rules").glob("*.md")]
+            if p.is_file()
+        ]
+        if ws_rules:
+            registry.append({
+                "skill_name": "workspace_rules",
+                "role": "workspace_rule_files",
+                "root_path": str(workspace_dir.resolve()),
+                "domain_scope": "当前项目工作区全局工程与协作约束规则",
+                "rule_files": ws_rules,
+                "script_files": [],
+            })
+    return registry
+
+
+def validate_skill_directory(
+    skill_dir: Path,
+    workspace_dir: Path | None = None,
+    check_related_skills: bool = False,
+    extra_skill_dirs: list[Path] | None = None,
+) -> list[str]:
+    """Deterministic Meta-Gate protecting `aigc-reverse-forge` (and optional related Content Creation Skills) from bloat, One-Shot hardcoding, and case overfitting."""
     errors: list[str] = []
     for rel, required_tokens in REQUIRED_SKILL_INVARIANTS.items():
         fp = skill_dir / rel
@@ -1288,6 +1528,9 @@ def validate_skill_directory(skill_dir: Path, workspace_dir: Path | None = None)
         for tok in required_tokens:
             if tok not in txt:
                 errors.append(f"{rel} lost mandatory safety/control invariant token '{tok}'.")
+        for pat, msg in ONE_SHOT_HARDCODE_PATTERNS:
+            if pat.search(txt):
+                errors.append(f"{rel} violated Zero-One-Shot Generalization Gate: {msg}")
 
     # Anti-overfitting check: disallow leaking current workspace specific output media titles into global Skill
     banned_asset_names: set[str] = set()
@@ -1310,6 +1553,29 @@ def validate_skill_directory(skill_dir: Path, workspace_dir: Path | None = None)
             compile(py_p.read_text(encoding="utf-8"), str(py_p), "exec")
         except SyntaxError as exc:
             errors.append(f"Python syntax error in {py_p.name}: {exc}")
+
+    if check_related_skills and workspace_dir:
+        reg = discover_workspace_skills_and_rules(workspace_dir, skill_dir, extra_skill_dirs)
+        for item in reg:
+            if item["role"] != "content_creation_skill":
+                continue
+            c_root = Path(item["root_path"])
+            for rel_md in item["rule_files"]:
+                mp = c_root / rel_md
+                if mp.is_file():
+                    mtxt = mp.read_text(encoding="utf-8")
+                    if len(mtxt.splitlines()) > 320:
+                        errors.append(f"[{item['skill_name']}] {rel_md} bloated to {len(mtxt.splitlines())} lines (cap 320); abstract and consolidate.")
+                    for pat, msg in ONE_SHOT_HARDCODE_PATTERNS:
+                        if pat.search(mtxt):
+                            errors.append(f"[{item['skill_name']}] {rel_md} violated Zero-One-Shot Gate: {msg}")
+            for rel_py in item["script_files"]:
+                pp = c_root / rel_py
+                if pp.is_file():
+                    try:
+                        compile(pp.read_text(encoding="utf-8"), str(pp), "exec")
+                    except SyntaxError as exc:
+                        errors.append(f"[{item['skill_name']}] Python syntax error in {rel_py}: {exc}")
 
     return errors
 
@@ -1508,16 +1774,90 @@ def _should_auto_route_creator_to_agy(workspace_dir: Path) -> bool:
     return False
 
 
+def _load_recent_feedback_and_trajectory(
+    workspace_dir: Path,
+    verdict_file: Path | None = None,
+    history_window: int = 5,
+) -> dict[str, Any]:
+    """Gather recent N judge verdicts and prior Skill optimization trajectory so Skill Optimizer can verify patch efficacy."""
+    rsi_dir = workspace_dir / "workspace" / "rsi"
+    traj_entries: list[dict[str, Any]] = []
+    for ledger_name in ("skill_optimization_trajectory.jsonl", "skill_evolution_ledger.jsonl"):
+        lp = rsi_dir / ledger_name
+        if lp.is_file():
+            for ln in lp.read_text(encoding="utf-8").splitlines()[-history_window:]:
+                ln = ln.strip()
+                if ln:
+                    try:
+                        rec = json.loads(ln)
+                        traj_entries.append({
+                            "round_id": rec.get("round_id"),
+                            "timestamp": rec.get("timestamp"),
+                            "modified_files": rec.get("modified_files") or rec.get("skill_modified"),
+                            "summary_excerpt": rec.get("summary_excerpt"),
+                        })
+                    except Exception:
+                        pass
+            if traj_entries:
+                break
+
+    verdict_candidates: list[Path] = []
+    ws_sub = workspace_dir / "workspace"
+    if ws_sub.is_dir():
+        verdict_candidates.extend(ws_sub.glob("blind_eval/*/blind_arena_verdict.json"))
+        verdict_candidates.extend(ws_sub.glob("turing_eval/*/*verdict*.json"))
+        verdict_candidates.extend(ws_sub.glob("workflow_turing_arena*/round_*/round_summary.json"))
+    verdict_candidates = sorted(set(verdict_candidates), key=lambda p: p.stat().st_mtime)[-history_window:]
+    if verdict_file and verdict_file.is_file() and verdict_file.resolve() not in [p.resolve() for p in verdict_candidates]:
+        verdict_candidates.append(verdict_file.resolve())
+
+    recent_verdicts: list[dict[str, Any]] = []
+    for vp in verdict_candidates[-history_window:]:
+        try:
+            vd = json.loads(vp.read_text(encoding="utf-8"))
+            recent_verdicts.append({
+                "file": str(vp),
+                "round": vd.get("round_id") or vd.get("round_idx") or vp.parent.name,
+                "passed": vd.get("final_passed", not vd.get("judge_caught_synthetic", True)),
+                "feedback": (
+                    vd.get("core_directorial_gaps")
+                    or vd.get("why_candidate_was_detected")
+                    or vd.get("detection_tells")
+                    or []
+                )[:6],
+                "prescriptions": (
+                    vd.get("generalizable_principle_prescriptions")
+                    or vd.get("creator_optimization_prescriptions")
+                    or vd.get("prescriptions")
+                    or []
+                )[:5],
+            })
+        except Exception:
+            continue
+
+    return {
+        "recent_judge_feedback_history": recent_verdicts,
+        "prior_skill_optimization_trajectory": traj_entries[-history_window:],
+    }
+
+
 def run_meta_skill_evolution(
     round_id: str,
     workspace_dir: Path,
     skill_dir: Path | None = None,
     meta_cli: str = "codex",
     meta_agy_model: str = DEFAULT_AGY_CREATOR_MODEL,
+    verdict_file: Path | None = None,
+    extra_skill_dirs: list[Path] | None = None,
+    history_window: int = 5,
 ) -> dict[str, Any]:
     """
-    Outer-Loop Persistent Meta-Skill Subagent (Git Worktree Isolated):
-    Evolves ONLY `<workspace_dir>/.skill_worktrees/aigc-reverse-forge` (`rsi/*` branch), NEVER global `main`!
+    Subagent 3 — Persistent Global Skill Optimizer Subagent (`skill-optimize` / `meta-skill-evolve`):
+    1. Discovers ALL related Skills & rule files in the workspace (`RSI Skill` + `Content Creation Skill(s)`).
+    2. Reviews recent N judge feedbacks & prior Skill iteration trajectory; conducts postmortem if prior patches failed.
+    3. Attributes each directorial issue to the exact responsible rule file and generalizes across its full domain scope
+       with ZERO One-Shot examples and ZERO raw judge feedback copy-pasting.
+    4. Audits every touched rule file for domain-wide generality, validates via deterministic meta-gate, and logs trajectory.
     """
     wt_info = resolve_or_bootstrap_worktree(workspace_dir)
     active_wt = Path(wt_info["worktree_path"]).resolve()
@@ -1527,25 +1867,56 @@ def run_meta_skill_evolution(
     ensure_worktree_not_readonly_main(active_wt)
 
     rsi_dir = workspace_dir / "workspace" / "rsi"
-    backup_dir = rsi_dir / "skill_backups" / round_id
-    before_map = _snapshot_skill(active_wt, backup_dir)
+    backup_root = rsi_dir / "skill_backups" / round_id
+    before_wt_map = _snapshot_skill(active_wt, backup_root / "rsi_worktree")
+
+    skill_registry = discover_workspace_skills_and_rules(workspace_dir, active_wt, extra_skill_dirs)
+    content_skill_snapshots: dict[str, tuple[Path, Path, dict[str, str]]] = {}
+    content_roots: list[Path] = []
+    for entry in skill_registry:
+        if entry["role"] == "content_creation_skill":
+            c_root = Path(entry["root_path"])
+            content_roots.append(c_root)
+            c_bkp = backup_root / "content_skills" / c_root.name
+            if c_bkp.exists():
+                shutil.rmtree(c_bkp)
+            c_map: dict[str, str] = {}
+            for rel in [*entry["rule_files"], *entry["script_files"]]:
+                sp = c_root / rel
+                if sp.is_file():
+                    dp = c_bkp / rel
+                    dp.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(sp, dp)
+                    c_map[rel] = sp.read_text(encoding="utf-8")
+            content_skill_snapshots[c_root.name] = (c_root, c_bkp, c_map)
+
+    history_context = _load_recent_feedback_and_trajectory(workspace_dir, verdict_file=verdict_file, history_window=history_window)
 
     meta_prompt = (
-        f"你是 `aigc-reverse-forge` 的【外环元技能进化架构师（Persistent Meta-Skill Subagent）】。当前刚完成内环轮次 `{round_id}`。\n"
-        f"工作区路径：`{workspace_dir}`；本任务专属隔离 Git Worktree 技能分支路径：`{active_wt}`（分支 `{wt_info['branch_name']}`，严禁修改全局只读 main 目录！）。\n"
-        "请严格执行以下复盘与分支内热进化任务：\n"
-        "1. 审阅本轮工作区产出（`workspace/rsi/model_tournament_ledger.json`、本轮基因组与运行报告、`workspace/blind_eval/` 下的盲评裁决），对照本 Worktree 中的技能文件（`SKILL.md`、`references/*.md`、`scripts/multimodal_blind_arena.py`）。\n"
-        "2. 重点审计本轮是否暴露了【通用 SKILL 控制机制盲区】而非单片提示词措辞问题：\n"
-        "   - 是否有违背『第零铁律（严禁上传原素材照抄 / 严禁用 DTW 或 MSE 照抄指标排座次 / 必须 100% 纯内生 0->1 工作流）』的苗头？\n"
-        "   - 前期可用模型扩筛是否遗漏了高潜力模型家族，或漏拦了低码率/砍时长的劣质模型？\n"
-        "   - 是否发现了新的 `rhTV` 模型参数 Schema 陷阱、新型数码毒药词/粉红大象句式、或更好的多模型 0->1 异构协同连接模式？\n"
-        "   - 如果你在上一轮修改过本分支 Skill，检查该修改在本轮是否产生了正向控制效果。\n"
-        f"3. 若本轮暴露了跨选题通用的控制优化点，请仅在本任务专属 Worktree `{active_wt}` 中精炼编辑对应文件（严禁把当前具体作品名、歌词或单片秒数写进 Skill！保持精简不膨胀！不要自行执行 git push main！），并在修改后运行：\n"
-        f"   `python3 {active_wt / 'scripts/multimodal_blind_arena.py'} validate-skill --skill-dir {active_wt} --workspace {workspace_dir}`\n"
-        "   确认 100% 通过！若本轮 Skill 控制机制已非常严密无需改动，请明确说明原因。"
+        f"你是专职的【全局 SKILL 归因、跨轮复盘与泛化优化架构师（Subagent 3 · Persistent Skill Optimizer Subagent）】。当前完成对抗轮次 `{round_id}`。\n"
+        f"工作区路径：`{workspace_dir}`；本任务隔离 RSI Worktree：`{active_wt}`（分支 `{wt_info['branch_name']}`，严禁修改全局只读 main 目录！）。\n\n"
+        f"【一、已自动发现的本地关联 Skill 与规则文件全景注册表（含各文件适用领域 Domain Scope）】\n"
+        f"{json.dumps(skill_registry, ensure_ascii=False, indent=2)}\n\n"
+        f"【二、最近 {history_window} 轮评委反馈历史与前序 Skill 迭代路线轨迹】\n"
+        f"{json.dumps(history_context, ensure_ascii=False, indent=2)}\n\n"
+        "请严格按以下【五步归因、复盘与去 One-Shot 泛化协议】执行优化，并在输出报告中逐节呈现你的思考与改动：\n"
+        "1. **前序迭代生效性核验与失效复盘（Trajectory Postmortem）**：\n"
+        "   - 对照前几轮的 Skill 迭代记录与后续轮次评委反馈，检查之前的迭代思路是否真正生效？\n"
+        "   - 若某项前序修改在后续版本仍未生效，或引发『改东忘西』的单轮摇摆，必须先分析失效根因（是归因错规则文件？抽象层级太浅只做了表面替词？细碎规则互相冲突？还是本应由代码结构承接？），并优先清理/合并/重构失效的旧补丁，严禁在无效补丁上继续堆叠条文！\n"
+        "2. **精准规则文件职责归因（File-Level Attribution）**：\n"
+        "   - 分析本轮评委指出的导演级核心问题（风格气韵、剧作节奏钩子、角色灵魂互动、动作与镜头时长物理调度），明确归因到注册表中的哪一个 Skill、哪一份具体规则文件（评测标尺/跨模态通用流程归 `RSI Skill`；流派导演叙事/角色调度/主控提示词归 `内容创作 Skill`；拓扑与时长预算公式归拓扑规范或编译代码）。\n"
+        "3. **面向适用域的底层抽象泛化（Zero One-Shot & Zero Raw-Feedback Hardcoding · 最高红线）**：\n"
+        "   - **绝对禁止**在任何提示词或规则文件中加入任何 One-Shot 具体例句（如 `❌ 错误：... → ✅ 正确：...` 具体台词）、当前测试题的特定菜名/曲名/道具名，或把评委单轮反馈原话直接贴进提示词！\n"
+        "   - 必须站在该规则文件**完整的适用领域与通用场景**，将单点问题向上抽象为跨一切新选题、新主角、新场景均普遍成立的**底层导演/物理/控制原则**，并融合精炼进原有章节。\n"
+        "4. **全规则文件通用性巡检（Global Generality & Anti-Bloat Audit）**：\n"
+        "   - 通盘巡检本次触碰的每一份规则文件（以及主控生成 Prompt），若发现历史残留的过窄一次性规则、One-Shot 样板句或细枝末节字频凑数条款，一并抽象提纯，确保每份规则文件在其适用领域内足够通用、干净、内聚。\n"
+        f"5. **确定性元门禁自检**：修改完成后必须运行：\n"
+        f"   `python3 {active_wt / 'scripts/multimodal_blind_arena.py'} validate-skill --skill-dir {active_wt} --workspace {workspace_dir} --check-related-skills`\n"
+        "   确认输出 `[META-SKILL INTEGRITY GATE PASSED]`（严禁执行 git push main）！"
     )
 
     out_md = rsi_dir / f"meta_skill_audit_{round_id}.md"
+    extra_dirs = [active_wt, *content_roots]
     if meta_cli == "agy" and Path(AGY_BIN).exists():
         sid, summary_txt = _run_persistent_agy(
             role_key="agy_meta_skill_session_id",
@@ -1553,7 +1924,7 @@ def run_meta_skill_evolution(
             prompt=meta_prompt,
             out_msg_path=out_md,
             model=meta_agy_model,
-            add_dirs=[active_wt],
+            add_dirs=extra_dirs,
         )
     else:
         sid, summary_txt = _run_persistent_codex(
@@ -1563,32 +1934,55 @@ def run_meta_skill_evolution(
             out_msg_path=out_md,
             enable_rhtv=False,
             enable_audio=False,
-            add_dirs=[active_wt],
+            add_dirs=extra_dirs,
         )
 
-    val_errors = validate_skill_directory(active_wt, workspace_dir)
+    val_errors = validate_skill_directory(
+        active_wt,
+        workspace_dir,
+        check_related_skills=True,
+        extra_skill_dirs=content_roots,
+    )
     rolled_back = False
     commit_info: dict[str, Any] = {"committed": False, "branch": wt_info["branch_name"]}
+    modified_files: list[str] = []
     if val_errors:
         if (active_wt / ".git").exists():
             rollback_worktree_dirty(active_wt)
         else:
-            _restore_skill(backup_dir, active_wt)
+            _restore_skill(backup_root / "rsi_worktree", active_wt)
+        for _cname, (c_root, c_bkp, _cmap) in content_skill_snapshots.items():
+            if c_bkp.exists():
+                _restore_skill(c_bkp, c_root)
         rolled_back = True
         diff_txt = ""
     else:
-        diff_txt = _compute_skill_diff(before_map, active_wt)
-        if diff_txt and (active_wt / ".git").exists():
-            first_line = next((ln.strip("#* -") for ln in summary_txt.splitlines() if ln.strip()), f"auto-evolve control rules after {round_id}")
+        wt_diff = _compute_skill_diff(before_wt_map, active_wt)
+        for rel, old_t in before_wt_map.items():
+            cp = active_wt / rel
+            if (cp.read_text(encoding="utf-8") if cp.exists() else "") != old_t:
+                modified_files.append(f"rsi_skill:{rel}")
+        content_diffs: list[str] = []
+        for cname, (c_root, _cbkp, cmap) in content_skill_snapshots.items():
+            cd = _compute_skill_diff(cmap, c_root)
+            if cd:
+                content_diffs.append(f"# Content Skill `{cname}` Diff\n{cd}")
+            for rel, old_t in cmap.items():
+                cp = c_root / rel
+                if (cp.read_text(encoding="utf-8") if cp.exists() else "") != old_t:
+                    modified_files.append(f"{cname}:{rel}")
+        if wt_diff and (active_wt / ".git").exists():
+            first_line = next((ln.strip("#* -") for ln in summary_txt.splitlines() if ln.strip()), f"generalize rules after {round_id}")
             commit_info = commit_worktree_round(active_wt, round_id, first_line[:96])
+        diff_txt = "\n\n".join(x for x in [wt_diff, *content_diffs] if x).strip()
 
     hot_delta_path = rsi_dir / "hot_reload_skill_delta_latest.md"
     round_delta_path = rsi_dir / f"hot_reload_skill_delta_{round_id}.md"
     if diff_txt:
         delta_doc = (
-            f"# 🔥 Hot-Reloaded Skill Evolution Delta (Worktree Branch `{wt_info['branch_name']}` · Commit `{commit_info.get('commit_sha', 'local')[:8]}` after `{round_id}`)\n"
-            f"Meta-Skill Persistent Session `{sid}` updated your isolated task worktree `{active_wt}`. "
-            "You MUST re-read any modified Skill/reference files from YOUR task worktree below and enforce these upgraded rules immediately:\n\n"
+            f"# 🔥 Hot-Reloaded Generalized Skill Delta (Branch `{wt_info['branch_name']}` · Commit `{commit_info.get('commit_sha', 'local')[:8]}` after `{round_id}`)\n"
+            f"Skill Optimizer Session `{sid}` updated `{modified_files}`. "
+            "Re-read the updated rule files directly and apply these domain-general principles:\n\n"
             f"```diff\n{diff_txt[:12000]}\n```\n"
         )
         hot_delta_path.write_text(delta_doc, encoding="utf-8")
@@ -1599,6 +1993,8 @@ def run_meta_skill_evolution(
         "round_id": round_id,
         "worktree_path": str(active_wt),
         "branch_name": wt_info["branch_name"],
+        "discovered_skills": [s["skill_name"] for s in skill_registry],
+        "modified_files": modified_files,
         "git_commit": commit_info,
         "meta_skill_session_id": sid,
         "skill_modified": bool(diff_txt),
@@ -1606,10 +2002,12 @@ def run_meta_skill_evolution(
         "validation_errors": val_errors,
         "audit_report": str(out_md),
         "hot_reload_delta": str(round_delta_path) if diff_txt else None,
-        "summary_excerpt": summary_txt[:600],
+        "summary_excerpt": summary_txt[:800],
     }
-    with (rsi_dir / "skill_evolution_ledger.jsonl").open("a", encoding="utf-8") as lf:
-        lf.write(json.dumps(record, ensure_ascii=False) + "\n")
+    rsi_dir.mkdir(parents=True, exist_ok=True)
+    for ledger_name in ("skill_optimization_trajectory.jsonl", "skill_evolution_ledger.jsonl"):
+        with (rsi_dir / ledger_name).open("a", encoding="utf-8") as lf:
+            lf.write(json.dumps(record, ensure_ascii=False) + "\n")
     print(json.dumps(record, ensure_ascii=False, indent=2))
     return record
 
@@ -1733,14 +2131,30 @@ def main() -> None:
     p_jud.add_argument("--judge-cli", choices=["codex", "agy", "cross"], default="codex")
     p_jud.add_argument("--judge-agy-model", default=DEFAULT_AGY_JUDGE_MODEL)
 
-    p_vsk = sub.add_parser("validate-skill", help="Validate Skill files against Meta-RSI safety, anti-overfitting & bloat gates")
+    p_djud = sub.add_parser("director-blind-judge", help="Run Director-Perspective K-Real+1-Synthetic Blind Judge (micro-trivia immune)")
+    p_djud.add_argument("--sandbox-dir", type=Path, required=True, help="Directory containing anonymized Specimen_1 .. Specimen_N")
+    p_djud.add_argument("--out", type=Path, required=True)
+    p_djud.add_argument("--style-brief", default="")
+    p_djud.add_argument("--judge-cli", choices=["codex", "agy", "cross"], default="codex")
+    p_djud.add_argument("--judge-agy-model", default=DEFAULT_AGY_JUDGE_MODEL)
+
+    p_vsk = sub.add_parser("validate-skill", help="Validate Skill files against Zero-One-Shot, anti-overfitting & bloat gates")
     p_vsk.add_argument("--skill-dir", type=Path, default=SKILL_ROOT)
     p_vsk.add_argument("--workspace", type=Path, default=None)
+    p_vsk.add_argument("--check-related-skills", action="store_true", help="Also audit all related Content Creation Skills in workspace")
+    p_vsk.add_argument("--target-skills", type=Path, nargs="*", default=None)
 
-    p_meta = sub.add_parser("meta-skill-evolve", help="Run Persistent Meta-Skill Subagent to audit & hot-evolve the Skill")
+    p_meta = sub.add_parser(
+        "skill-optimize",
+        aliases=["meta-skill-evolve"],
+        help="Run Subagent 3 (Global Skill Optimizer): attribute across all related Skills, review trajectory, generalize with Zero One-Shot",
+    )
     p_meta.add_argument("--round-id", required=True)
     p_meta.add_argument("--workspace", type=Path, default=Path.cwd())
     p_meta.add_argument("--skill-dir", type=Path, default=SKILL_ROOT)
+    p_meta.add_argument("--verdict-file", type=Path, default=None)
+    p_meta.add_argument("--target-skills", type=Path, nargs="*", default=None)
+    p_meta.add_argument("--history-window", type=int, default=5)
     p_meta.add_argument("--meta-cli", choices=["codex", "agy"], default="codex")
     p_meta.add_argument("--meta-agy-model", default=DEFAULT_AGY_CREATOR_MODEL)
 
@@ -1828,16 +2242,42 @@ def main() -> None:
                         ledger_path=args.ledger, model_code=args.model_code,
                         judge_cli=args.judge_cli, judge_agy_model=args.judge_agy_model)
 
+    elif args.cmd == "director-blind-judge":
+        v = run_director_odd_one_out_judge(
+            args.sandbox_dir.resolve(),
+            args.out.resolve(),
+            style_brief=args.style_brief,
+            judge_cli=args.judge_cli,
+            judge_agy_model=args.judge_agy_model,
+        )
+        print(json.dumps(v, ensure_ascii=False, indent=2))
+
     elif args.cmd == "validate-skill":
-        errs = validate_skill_directory(args.skill_dir.resolve(), args.workspace.resolve() if args.workspace else None)
+        extra_s = [p.resolve() for p in (args.target_skills or [])]
+        errs = validate_skill_directory(
+            args.skill_dir.resolve(),
+            args.workspace.resolve() if args.workspace else None,
+            check_related_skills=args.check_related_skills,
+            extra_skill_dirs=extra_s,
+        )
         if errs:
             print("META-SKILL VALIDATION FAILED:\n- " + "\n- ".join(errs))
             sys.exit(1)
         print(f"[META-SKILL INTEGRITY GATE PASSED] {args.skill_dir.resolve()}")
 
-    elif args.cmd == "meta-skill-evolve":
+    elif args.cmd in ("skill-optimize", "meta-skill-evolve"):
         sd = args.skill_dir.resolve() if args.skill_dir and args.skill_dir != SKILL_ROOT else None
-        run_meta_skill_evolution(args.round_id, args.workspace.resolve(), sd, meta_cli=args.meta_cli, meta_agy_model=args.meta_agy_model)
+        extra_s = [p.resolve() for p in (args.target_skills or [])]
+        run_meta_skill_evolution(
+            args.round_id,
+            args.workspace.resolve(),
+            sd,
+            meta_cli=args.meta_cli,
+            meta_agy_model=args.meta_agy_model,
+            verdict_file=args.verdict_file.resolve() if args.verdict_file else None,
+            extra_skill_dirs=extra_s,
+            history_window=args.history_window,
+        )
 
     elif args.cmd == "creator-step":
         ptxt = args.prompt if args.prompt is not None else args.prompt_file.read_text(encoding="utf-8")
