@@ -1,11 +1,15 @@
 {
   "skill_name": "aigc-reverse-forge",
-  "legacy_aliases": ["aivideo-reverse-forge"],
-  "version": "4.3.0",
+  "legacy_aliases": [
+    "aivideo-reverse-forge"
+  ],
+  "version": "4.4.0",
   "governance_mode": "github_pr_human_only_merge_triple_hook",
   "github_repo": "Lvmonz/aigc-reverse-forge",
   "github_remote_url": "https://github.com/Lvmonz/aigc-reverse-forge.git",
   "readonly_main_checkout": "/Users/jackchi/.local/share/skill-git-hub/aigc-reverse-forge-main",
   "pull_request_inbox": "/Users/jackchi/.local/share/skill-git-hub/pull_requests",
-  "human_only_cli": "/Users/jackchi/.local/bin/aigc-skill-pr"
+  "human_only_cli": "/Users/jackchi/.local/bin/aigc-skill-pr",
+  "last_merged_github_pr": 3,
+  "updated_at": "2026-12-14T15:50:38.803031+00:00"
 }
