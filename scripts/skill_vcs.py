@@ -371,7 +371,23 @@ def _collect_empirical_evidence(workspace_dir: Path) -> dict[str, Any]:
     if (rsi_dir / "model_tournament_ledger.json").exists():
         try:
             t_led = json.loads((rsi_dir / "model_tournament_ledger.json").read_text(encoding="utf-8"))
-            evidence["tournament_summary"] = t_led.get("candidate_pool", [])
+            pool = t_led.get("candidate_pool", [])
+            status_counts: dict[str, int] = {}
+            evaluated = []
+            for ent in pool:
+                st = str(ent.get("status", "UNKNOWN"))
+                status_counts[st] = status_counts.get(st, 0) + 1
+                if st not in ("REGISTERED", "AUXILIARY") or ent.get("last_blind_score") is not None or ent.get("last_pre_veto") is not None:
+                    evaluated.append({
+                        k: ent[k]
+                        for k in ("model_code", "family", "status", "last_pre_veto", "last_blind_score", "strongest_axis", "eliminated_at", "elimination_reason")
+                        if k in ent
+                    })
+            evidence["tournament_summary"] = {
+                "total_catalog_registered": len(pool),
+                "status_counts": status_counts,
+                "evaluated_models": evaluated,
+            }
         except Exception:
             pass
     if blind_dir.exists():
@@ -470,6 +486,9 @@ def submit_pull_request(
 
     pr_dir = PR_ROOT / "open" / pr_id
     pr_dir.mkdir(parents=True, exist_ok=True)
+    if len(proposal_md) > 60000:
+        (pr_dir / "PR_PROPOSAL_FULL.md").write_text(proposal_md, encoding="utf-8")
+        proposal_md = proposal_md[:59500] + "\n```\n\n*(Truncated to fit GitHub 65,536-char PR body limit; full evidence saved in local `PR_PROPOSAL_FULL.md`.)*\n"
     body_file = pr_dir / "PR_PROPOSAL.md"
     body_file.write_text(proposal_md, encoding="utf-8")
     (pr_dir / "diff.patch").write_text(diff_patch, encoding="utf-8")
