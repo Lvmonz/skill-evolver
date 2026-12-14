@@ -1,55 +1,43 @@
 ---
 name: aigc-reverse-forge
-description: 通用多模态 AIGC（视频 / 音频 / 音乐）从 0 到 1 工业级生成生产线逆向、全目录可用模型广谱扩筛与异构协同收敛、基于 Codex CLI (gpt-6.3-astra Persistent Mode) 的「每次使用先从 GitHub 拉新本地 main → 独立分支 Worktree 内环对抗 & 外环 Meta-Skill 自进化 → 完工向 GitHub 提 PR（三重 Hook 禁止一切 Agent 合入 main）」双环 RSI 工作流及 RunningHub 画布自动导出 Master Skill（v4.3）。
+description: 通用多模态 AIGC（视频 / 音频 / 音乐）从 0 到 1 工业级生成生产线逆向、全目录可用模型广谱扩筛与异构协同收敛、音乐模态 100% 纯人类听觉与编曲旋律设计逆向（零工程报表蒙眼盲听图灵捉鬼）、基于 Codex CLI (gpt-6.3-astra Persistent Mode) 的「每次使用先从 GitHub 拉新本地 main → 独立分支 Worktree 内环对抗 & 外环 Meta-Skill 自进化 → 完工向 GitHub 提 PR（三重 Hook 禁止一切 Agent 合入 main）」双环 RSI 工作流及 RunningHub 画布自动导出 Master Skill（v4.4）。
 ---
 
-# AIGC Multi-Modal Reverse Forge v4.3（纯内生 0→1 生产线逆向 × GitHub 云端同步分支自进化 × Human-Only Merge Hook）
+# AIGC Multi-Modal Reverse Forge v4.4（纯内生 0→1 生产线逆向 × 音乐纯人类听觉图灵范式 × GitHub 分支自进化）
 
 ---
 
 ## 第零铁律：什么是「工业级 AIGC 工作流」（反照抄第一性原理 · 最高红线）
 
-> **我们逆向的是「输入任意新选题文本，就能从 0 到 1 稳定产出与参考作同档大师品质的可复用 AIGC 工业生产线」，绝不是「把原片/原曲喂给图生视频或音频参考节点去像素级/旋律级照抄翻唱」！**
+> **我们逆向的是「输入任意新选题文本（顶层 `topic`），就能从 0 到 1 稳定产出与参考大师/原作同档商业品质的可复用 AIGC 工业生产线」，绝不是「把原片/原曲喂给参考节点去像素级/旋律级照抄翻唱」，更不是「盯着频谱仪分贝数凑工程报表」！**
 
 全生命周期必须死守 **三条一票否决红线**：
 1. **绝对禁止上传原素材及其衍生切片上云（Zero Reference-Asset Injection）**：
    - **严禁**调用 `canvas_media_upload` / `upload_media` 将原参考视频、原图、原音频，或从原资产提取的**截帧、深度图、人声干声、纯伴奏分轨（如 Demucs `other.wav`）**上传喂给任何生成节点（如 `Suno Inspo`、`Mureka Extend`、`Img2Img`、`I2V`、`Voice Clone`）！
-   - 多模型协作所需的任何上游锚点（角色定妆卡、六宫格母板、参考音色、器乐动机），**必须 100% 在画布内由上游纯文生节点从 0 到 1 原生生成并通过 `canvas_edge_connect` 连线驱动**，确保改一个选题词即可一键量产全新作品。
+   - 多模型协作所需的任何上游媒体锚点（角色定妆卡、六宫格母板、参考音色、器乐动机），**必须 100% 在同画布内由上游纯文生节点从 0 到 1 原生生成并通过 `canvas_edge_connect` / `inputs.add` 连线驱动**，换题仅替换顶层 `topic` 文本即可一键量产。
 2. **严禁像素级/波形级/旋律级照抄（Anti-Cloning Law）**：
-   - 原作仅作 **Phase 2 只读物理/声学规律取证** 与 **Phase 3 同流派商业品质双盲标尺**；**严禁**使用 `Chroma DTW`、`PSNR / SSIM / 波形 MSE` 等照抄指标排座次！
+   - 原作仅作本地只读规律学习与匿名品质盲评标尺（单作对标支持将获准对标的原词/剧本置于顶层 `topic` 做同文纯 `0→1` 盲评；多作歌手/导演风格语料库逆向则必须创作 100% 全新原创 `topic` 词曲/剧本参加 `K 真 + 1 创` 图灵捉鬼）；**严禁**使用 `Chroma DTW`、`PSNR / SSIM / 波形 MSE` 等照抄相似度指标排名！
 3. **GitHub 云端主干同步与 Human-Only Merge 铁律（禁止任何 AI Agent 合入或直改 `main`）**：
-   - 本 Skill 权威仓库托管于 GitHub（`https://github.com/Lvmonz/aigc-reverse-forge`），本地发现路径（`~/.gemini/config/skills/aigc-reverse-forge` 等软链指向的 `aigc-reverse-forge-main`）受 **Agent `PreToolUse` Hook + Git `pre-push/pre-commit` 进程树 Hook + OS `0555` 只读锁**三重保护；
-   - **所有 Agent 每次使用本 Skill 时**：必须第一时间执行 `Phase 0: skill-vcs bootstrap` **先从 GitHub 拉取更新本地 `main` 分支，再基于最新 `main` 切出独立 Worktree 分支（`.skill_worktrees/aigc-reverse-forge` 的 `rsi/*` 分支）进行自迭代，用完后在 Phase 5 运行 `skill-vcs submit-pr` 向 GitHub 提交 Pull Request**；除人类所有者本人外，任何 Agent 绝无权限合并 PR 或直推 `main`（详阅 [GitHub 协同与 Human-Only Hook 协议](./references/skill-git-governance.md)）。
+   - 本 Skill 权威仓库托管于 GitHub（`https://github.com/Lvmonz/aigc-reverse-forge`），本地主干受 **Agent `PreToolUse` Hook + Git `pre-push/pre-commit` 进程树 Hook + OS `0555` 只读锁**三重保护；
+   - **所有 Agent 每次使用本 Skill 时**：必须第一时间执行 `Phase 0: skill-vcs bootstrap` 从 GitHub 拉取更新本地 `main` 并切出独立分支 `.skill_worktrees/aigc-reverse-forge`（`rsi/*`），在分支内热进化，Phase 5 运行 `skill-vcs submit-pr` 向 GitHub 提 PR（详阅 [GitHub 协同与 Human-Only Hook 协议](./references/skill-git-governance.md)）。
 
 ---
 
-## 核心双环持久态 + GitHub 分支自进化架构总览
+## 核心双环持久态 + 音乐纯人类听觉图灵架构总览
 
 ```text
-[Phase 0: 每次使用必跑 skill-vcs bootstrap → 先从 GitHub 自动 pull 更新本地 main → 再从最新 main 切出本任务独立分支 rsi/<slug>]
-          ↓ (本地找 Skill，云端对标最新 main，单任务独立 Worktree 并发零干扰)
-[Phase 1: DeepResearch 前沿多模型架构、源头去 AI 味物理手段与非对齐品质评测基线]
+[Phase 0: skill-vcs bootstrap → 从 GitHub pull 最新 main → 切出本任务独立 Worktree 分支 rsi/<slug>]
           ↓
-[Phase 2: 原作只读物理/声学探针取证（提取可迁移导演/制作人配方，0 素材切片进入生成流）]
+[Phase 1 & 2: 前沿路由调研 + 原作只读解构（音乐模态严守「100% 纯人类听觉与编曲旋律唱腔视角」，废除频谱分贝凑指标）]
           ↓
 [Phase 3: Codex 6.3 Persistent Mode 三代理双环对抗与分支内热进化闭环]
-   ├─ 【内环 · 全模型广筛 → RSI 缩小包围圈 → 纯内生异构协同与单点深挖】
-   │    ├─ 持久态创作代理 (Persistent Creator: creator-step / codex exec resume)
-   │    │    ├─ G0 全量扩筛：扫描 rhTV 全部可用模型家族按优先级入池 → 统一通用物理基因组广谱实测
-   │    │    ├─ G1 减半收敛与异构协作：过 pre-veto 硬淘汰 + 多候选盲评砍半 → 组建 0→1 异构多模型 DAG
-   │    │    └─ G2..G_win 冠军深挖：锁定唯一冠军拓扑 → 模型专属方言 + 原生旋钮精调 + 短板节点定点重跑
-   │    └─ 零记忆双盲评委 (Ephemeral Swap-Debiased Judges: Order 1 & Order 2 独立只读临时沙箱)
-   │         └─ 同流派商业品质盲评（只考谁更像真人大师出品 vs 谁有 AI 破绽，不考像素/旋律重合度）
-   │
-   └─ 【外环 · 本任务 Worktree 分支内 Meta-Skill 复盘与即时热进化】(每轮 G_k 结束后必跑)
-        └─ 持久态元复盘代理 (Persistent Meta-Skill Subagent: meta-skill-evolve / codex exec resume)
-             └─ 仅在本任务 .skill_worktrees/aigc-reverse-forge (rsi/* 分支) 内修补通用控制盲区
-                → 过 validate-skill 元门禁(失败自动 git checkout 回滚) → 自动 commit 并 push 到 GitHub rsi/* 分支
-                → 生成本分支 git diff 热更新差量置顶注入 G_{k+1}，本任务即刻用新 SKILL 且不干扰其他并发 Agent！
-          ↓ (循环 G0 → G1 → G2 ... 直至双盲评委裁决 TIE / REMAKE_EDGE_OR_TIE / REMAKE_BETTER 赢得对抗)
-[Phase 4: 纯内生画布校验 (validate-canvas) + 工业级提示词六大标准硬校验 (validate-prompts)]
+   ├─ 【内环 · Persistent Creator (creator-step)】：G0 全目录模型广筛 → pre-veto 底线防坏片 → 纯内生 0→1 异构协同与冠军深挖
+   ├─ 【内环 · Ephemeral Blind Judges】：
+   │    ├─ 单参考作模式 (multi-blind-rank / blind-judge --verify-only)：正反双序匿名品质对抗
+   │    └─ 多作语料库模式 (odd-one-out-turing)：K真+1假 连续 N 轮纯听觉蒙眼捉鬼（严禁向音乐评委喂客观声学探针表或频谱图！）
+   └─ 【外环 · Persistent Meta-Skill Subagent (meta-skill-evolve)】：每轮在 .skill_worktrees 内热修补通用控制盲区 → validate-skill → 即时热注入下一轮
           ↓
-[Phase 5: 导出 rhTV 精简分级生产画布 + 自动向 GitHub 提交 Pull Request (skill-vcs submit-pr) 供人类所有者本人合入 main]
+[Phase 4 & 5: validate-prompts & validate-canvas 全图 DAG 终检 → 导出 rhTV 0 积分精简可换题画布 → skill-vcs submit-pr 提交 GitHub PR]
 ```
 
 ---
@@ -57,54 +45,49 @@ description: 通用多模态 AIGC（视频 / 音频 / 音乐）从 0 到 1 工�
 ## 标准六阶段执行协议（SOP）
 
 ### Phase 0：每次使用先从 GitHub 更新本地 `main` 并检出独立 Worktree 分支（必做第一步）
-任何 Agent 在本地找到并激活本 Skill 后，在读取参考手册或开始任务前，**每次都必须先执行 `bootstrap` 同步 GitHub 最新 `main` 并切出独立工作分支**：
 ```bash
 python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimodal_blind_arena.py \
   skill-vcs bootstrap --workspace <WORKSPACE_ROOT> --task-slug <modality>-<topic_slug>
 ```
-- **第一步（自动执行）**：加锁从 `https://github.com/Lvmonz/aigc-reverse-forge.git` 拉取最新 `origin/main` 快进更新本地只读主干 `aigc-reverse-forge-main`；
-- **第二步（自动执行）**：基于最新 `origin/main` 在 `<WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge` 检出独立分支 `rsi/<slug>-<id>`（若同任务已有分支且干净则自动同步最新 `origin/main`），并注入 `pre-push / pre-commit` 防直推 `main` 钩子；
-- **此后本任务全部参考文档读取与 CLI 调用一律使用 `<WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/` 下的副本！**
+此后本任务全部文档读取、脚本调用与自进化一律使用 `<WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/` 下的副本！
 
 ### Phase 1：前置前沿生成与评测最佳实践调研
-识别模态（`video` / `audio` / `music`）与流派，对照本 Worktree 下 [RH 全目录扩筛与纯内生多模型协作路由手册](./references/rh-multimodal-routing.md) 落盘 `workspace/rsi/best_practices_init.md`。
+识别模态（`video` / `audio` / `music`）与评测模式（单作双盲对决 vs 多作语料库 `K 真 + 1 假` 图灵盲测），对照本 Worktree 下 [RH 全目录扩筛与纯内生多模型协作路由手册](./references/rh-multimodal-routing.md) 落盘 `workspace/rsi/best_practices_init.md`。
 
-### Phase 2：原作只读无损取证（0 素材切片进入生成流）
-- **视频**：测算切镜、景别递进、高光滚降 `P99-P90`、静止纹理沸腾度与施力-受力物理因果结构；
-- **音频**：测算积分响度 `LUFS`、`Crest Factor`、`P95-P15` 动态跨度、空间反射尾音与呼吸韵律；
-- **音乐**：测算 `BPM`、调式色彩、多幕配器加减法 `dB` 能量阶梯与高频模拟滚降斜率（分轨工具仅限本地只读测量规律，任何分轨文件严禁上传）。
+### Phase 2：原作只读解构（0 素材切片进入生成流 · 音乐模态强制纯人类听觉与音乐设计视角）
+- **音乐模态（100% 纯人类听觉与音乐人视角 · 严禁工程频谱应试化）**：**禁止**用频谱滚降斜率、频段分贝比等物理仪表数字指导音乐创作！Creator 必须像真人音乐制作人一样，仅凭真耳试听与词曲分析提炼四维音乐设计基因：① **旋律与调式色彩**（五声/七声调式走向、句幅呼吸、副歌记忆点 Hook 动机）；② **词风意象与平仄音韵**（句式长短错落、开口/穿鼻韵脚与汉语声调贴合度）；③ **编曲配器与段落呼吸**（前奏留白引子、主歌减法伴奏、预副歌铺垫、副歌织体绽放、器乐间奏对话、桥段收放与尾声余韵）；④ **唱腔演绎设计**（咬字气口、真假声过渡折音、和声层次与情感张力）。
+- **视频 / 拟音模态**：提炼景别运镜节奏、施力-受力物理因果链、自然光影质感与空间声场层次。
 
 ### Phase 3：Codex Persistent Mode 三代理双环对抗与分支热进化
 严格遵守 [Codex Persistent 三代理协议](./references/codex-dual-subagent-prompts.md)：
 
-1. **内环 · `Creator Persistent Agent`（全模型广筛 → RSI 收敛与异构协作 → 单点打穿）**：
-   - **`G0` 全可用模型扩筛**：调用 `mcp__rhTV__canvas_model_search(type=..., all=true)` 拉取账号全部 `available=true` 异构模型家族，按 `P0 / P1 / P2` 写入 `workspace/rsi/model_tournament_ledger.json`；用统一的模型无关物理基因组 `genome_G0.json`（过 `validate-prompts`）在代表性魔鬼切片或省流全曲档上最大化广谱实测；
-   - **前置硬规格秒杀门（`pre-veto`）**：每个候选产出后先跑 `pre-veto`，凡时长偏差 `> 15%`、真峰值削波 `> 0.08%`、音乐砖墙动态塌陷（`Crest < 9.5 dB`）的模型直接打入 `ELIMINATED_PERMANENTLY`；
-   - **`G1..G_win` 连续减半、纯内生异构协作与冠军深挖**：经 `multi-blind-rank` 每轮淘汰后 `50%` 模型，根据单科长板在 `rhTV` 个人积分通道（`billingScope: {type: "personal"}`，核验仅扣 `remainPoint` 且 `remainMoney` 零消耗）组建 **`100% 0→1` 异构多模型协作 DAG**；收敛至唯一冠军拓扑后精调专属方言与原生旋钮、定点重跑短板节点，保持 `1.0x` 硬切与单一固定线性增益（视频/音频 `-18 LUFS`，音乐 `-14 LUFS`）直至赢得双盲对抗。
+1. **内环 · `Creator Persistent Agent`（全模型广筛 → 缩小包围圈与纯内生异构协作 → 单点打穿）**：
+   - **`G0` 全可用模型扩筛**：分页拉全 `mcp__rhTV__canvas_model_search(type=..., all=true)` 全部 `available=true` 模型家族，按 `P0 / P1 / P2` 登记入 `workspace/rsi/model_tournament_ledger.json`；构建通过 `validate-prompts` 的 `genome_G0.json`（歌词槽严禁混入英文制作指令），按实时 Schema 广谱实测各异构家族；
+   - **前置底线防坏片检查（`pre-veto`）**：拦截空文件、严重数字削波破音、中途腰斩断歌或低码率残次流（原创音乐/语料库风格逆向启用 `--human-ear-mode`，不以机械参考曲时长百分比或频谱分贝卡死自然编曲表达）；
+   - **`G1..G_win` 纯内生异构协作与音乐设计深挖**：在 `rhTV` 个人积分通道（`billingScope: {type: "personal"}`，首单前后核验仅扣 `remainPoint` 且 `remainMoney` 零消耗）择优组建 **`100% 0→1` 异构多模型协作 DAG** 或锁定冠军旗舰；保持 `1.0x` 原速与单一固定线性增益（视频/音频 `-18 LUFS`，音乐 `-14 LUFS`，`-1.0 dBTP` 无压缩防削波保护），针对评委听出的**唱腔、旋律、编曲声部与咬字破绽**迭代音乐设计与原生旋钮直至通关。
 
-2. **内环 · `Ephemeral Blind Judge Subagents`（零记忆双盲品质对抗）**：
-   - 扩筛期运行 `multi-blind-rank` 匿名淘汰并输出异构组队建议；决胜期运行 `blind-judge` 拉起 `Order 1` 与 `Order 2` 双只读沙箱按同流派商业品质盲评。
+2. **内环 · `Ephemeral Blind Judge Subagents`（零记忆蒙眼双盲对抗）**：
+   - **单作对标**：扩筛用 `multi-blind-rank --ledger`，决胜用 `blind-judge`（音乐支持 `--pure-human-ear` 剥离物理探针与频谱图）并在放行前执行 `blind-judge --verify-only` 离线密码学核验；
+   - **多作语料库图灵捉鬼（`odd-one-out-turing`）**：每轮随机抽取 `K` 首真人无损原作 + `1` 首 AI 新作匿名混排，**严禁向评委提供任何客观声学探针数字或频谱图（100% 蒙眼纯耳盲听）**，唯有连续 `N` 轮（如连续 5 轮 3 选 1）评委全部抓错人（`0/N` 被识破）方可通关！
 
-3. **外环 · `Persistent Meta-Skill Subagent`（每轮在本任务 Worktree 分支内复盘热进化并即时生效）**：
-   - **每轮 `G_k` 盲评结束后必跑**：
-     ```bash
-     python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_blind_arena.py \
-       meta-skill-evolve --round-id rsi_G{k} --workspace <WORKSPACE_ROOT>
-     ```
-   - 持久态 `Meta-Skill Subagent` 仅在 `<WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge`（`rsi/*` 分支）内修补暴露的通用 Skill 控制漏洞 → 过 `validate-skill` 元门禁（失败自动 `git checkout` 回滚）→ **自动在 `rsi/*` 分支 Commit 并推送至 GitHub `origin/rsi/*`** → 下一轮 `creator-step` 自动置顶热注入该分支最新 Diff，**本任务立刻享受新 Skill，同时绝不干扰其他并发 Agent**！
+3. **外环 · `Persistent Meta-Skill Subagent`（每轮必跑 · 独立分支热进化）**：
+   ```bash
+   python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_blind_arena.py \
+     meta-skill-evolve --round-id rsi_G{k} --workspace <WORKSPACE_ROOT>
+   ```
+   仅在 `.skill_worktrees/aigc-reverse-forge`（`rsi/*` 分支）修补跨选题通用控制规律（严禁写入具体歌手名/曲名等单案专有名词），过 `validate-skill` 自动 commit 并置顶热注入下一轮 `creator-step`。
 
-### Phase 4：双盲胜出放行、纯内生画布校验与提示词六大标准终检
-达成 `gate1_hard_veto.passed == true` 且 `debiased_overall_gsb` 为 `REMAKE_BETTER / TIE / REMAKE_EDGE_OR_TIE` 时：
+### Phase 4：通关放行、纯内生全图 DAG 校验与提示词终检
+达成决胜双盲胜出（或语料库连续 `N` 轮纯听觉图灵盲测 `100%` 零识破通关）后：
 1. 运行 `validate-prompts <final_genome.json>` 校验 [工业级提示词标准](./references/industrial-prompt-standard.md)；
-2. 运行 `validate-canvas <exported_canvas.json>` 硬校验画布 **0 外部原素材上传节点、100% 纯内生 `0→1` 闭环**。
+2. 运行 `validate-canvas <exported_canvas.json>` 全图拓扑回溯校验 **0 外部素材上传、所有媒体边 100% 溯源至同画布纯文生根节点**。
 
-### Phase 5：导出 `rhTV` 精简生产画布 + 自动向 GitHub 提交 Pull Request（`submit-pr`）
-1. 在用户 `rhTV` 个人空间（`0` 积分纯搭建不自动扣费）新建精简生产画布（含 `00_使用与一键换题量产指南` 并过 `canvas_node_estimate` 预检）；
-2. **强制收官动作 —— 推送分支并向 GitHub 提交 PR，严禁尝试合并 `main`**（若本分支产生了 Skill 进化 Commit）：
+### Phase 5：导出 `rhTV` 精简可换题生产画布 + 向 GitHub 提交 Pull Request（`submit-pr`）
+1. 在 `rhTV` 个人空间（`0` 积分纯搭建不自动扣费）新建精简可换题生产画布（含一键换题量产指南并过 `canvas_node_estimate` 预检）；
+2. **强制收官动作 —— 推送 `rsi/*` 分支并向 GitHub 提交 PR，严禁尝试合并 `main`**：
    ```bash
    python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_blind_arena.py \
      skill-vcs submit-pr --workspace <WORKSPACE_ROOT> \
      --title "<提炼自本次逆向的通用控制升级摘要>" \
-     --rationale "<通用控制盲区根因、跨选题普适性证明与本场双盲胜出实证>"
+     --rationale "<通用控制盲区根因、跨选题普适性证明与本场盲测通关实证>"
    ```
-3. 向用户交付：精简画布 `Canvas ID` 与 `.json` 备份、双盲胜出成品、模型赛马账本 `model_tournament_ledger.json`、**GitHub Pull Request 链接（`https://github.com/Lvmonz/aigc-reverse-forge/pull/<N>`）**及积分明细。
