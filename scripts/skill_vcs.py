@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-GitHub-Backed Git Worktree, Auto-Main-Sync & Pull Request Governance Engine for `aigc-reverse-forge` (v4.3)
+GitHub-Backed Git Worktree, Auto-Main-Sync & Pull Request Governance Engine for `aigc-reverse-forge` (v4.4)
 
 Workflow Lifecycle for Every AI Agent:
 1. Local Discovery: Agents find the skill locally at `~/.gemini/config/skills/aigc-reverse-forge`
@@ -75,7 +75,7 @@ def read_version_info(skill_dir: Path) -> dict[str, Any]:
     vp = skill_dir / "VERSION.json"
     if vp.exists():
         return json.loads(vp.read_text(encoding="utf-8"))
-    return {"skill_name": SKILL_NAME, "version": "4.3.0", "github_repo": GITHUB_REPO_SLUG}
+    return {"skill_name": SKILL_NAME, "version": "4.4.0", "github_repo": GITHUB_REPO_SLUG}
 
 
 def _set_tree_writable(root: Path, writable: bool) -> None:
@@ -184,7 +184,6 @@ def sync_local_main_from_github() -> dict[str, Any]:
                     shutil.rmtree(MAIN_CHECKOUT)
                 _git(HUB_ROOT, "clone", "--branch", "main", GITHUB_REMOTE_URL, str(MAIN_CHECKOUT))
 
-            # Verify origin strictly points to canonical GitHub repository
             cur_url = _git(MAIN_CHECKOUT, "remote", "get-url", "origin", check=False).stdout.strip()
             if cur_url != GITHUB_REMOTE_URL:
                 if cur_url:
@@ -210,7 +209,7 @@ def sync_local_main_from_github() -> dict[str, Any]:
                 _set_tree_writable(MAIN_CHECKOUT, False)
 
             after_sha = _git(MAIN_CHECKOUT, "rev-parse", "HEAD").stdout.strip()
-            ver = read_version_info(MAIN_CHECKOUT).get("version", "4.3.0")
+            ver = read_version_info(MAIN_CHECKOUT).get("version", "4.4.0")
             return {
                 "github_remote": GITHUB_REMOTE_URL,
                 "network_synced": network_synced,
@@ -240,12 +239,6 @@ def resolve_or_bootstrap_worktree(workspace_dir: Path, task_slug: str | None = N
 
 
 def bootstrap_worktree(workspace_dir: Path, task_slug: str | None = None, sync_rebase: bool = True) -> dict[str, Any]:
-    """
-    Phase 0 Mandatory Step on Every Skill Activation:
-    1. Pulls latest `main` from GitHub into local `aigc-reverse-forge-main`;
-    2. Creates (or syncs/rebases) an isolated task worktree `<workspace_dir>/.skill_worktrees/aigc-reverse-forge`
-       on branch `rsi/<slug>-<date>-<id>` off the latest `origin/main`.
-    """
     workspace_dir = workspace_dir.resolve()
     sync_report = sync_local_main_from_github()
 
@@ -269,7 +262,7 @@ def bootstrap_worktree(workspace_dir: Path, task_slug: str | None = None, sync_r
 
         head_sha = _git(wt_dir, "rev-parse", "HEAD").stdout.strip()
         base_sha = _git(wt_dir, "merge-base", "HEAD", "origin/main").stdout.strip()
-        ver = read_version_info(wt_dir).get("version", "4.3.0")
+        ver = read_version_info(wt_dir).get("version", "4.4.0")
         info = {
             "skill_name": SKILL_NAME,
             "github_repo": GITHUB_REPO_SLUG,
@@ -295,7 +288,6 @@ def bootstrap_worktree(workspace_dir: Path, task_slug: str | None = None, sync_r
     short_uid = uuid.uuid4().hex[:6]
     branch_name = f"rsi/{slug}-{date_tag}-{short_uid}"
 
-    # Fast local clone from freshly-synced MAIN_CHECKOUT, then bind `origin` directly to GitHub
     _git(wt_dir.parent, "clone", "--no-hardlinks", "--branch", "main", str(MAIN_CHECKOUT), str(wt_dir))
     _set_tree_writable(wt_dir, True)
     (wt_dir / READONLY_LOCK_FILE).unlink(missing_ok=True)
@@ -308,7 +300,7 @@ def bootstrap_worktree(workspace_dir: Path, task_slug: str | None = None, sync_r
     install_client_git_hooks(wt_dir)
 
     base_sha = _git(wt_dir, "rev-parse", "HEAD").stdout.strip()
-    ver = read_version_info(wt_dir).get("version", "4.3.0")
+    ver = read_version_info(wt_dir).get("version", "4.4.0")
     info = {
         "skill_name": SKILL_NAME,
         "github_repo": GITHUB_REPO_SLUG,
@@ -362,16 +354,33 @@ def rollback_worktree_dirty(worktree_dir: Path) -> None:
 
 
 def _collect_empirical_evidence(workspace_dir: Path) -> dict[str, Any]:
-    evidence: dict[str, Any] = {"verdicts": [], "tournament_summary": None, "skill_evolutions": 0}
+    evidence: dict[str, Any] = {"verdicts": [], "turing_streak_verdicts": [], "tournament_summary": None, "skill_evolutions": 0}
     rsi_dir = workspace_dir / "workspace" / "rsi"
     blind_dir = workspace_dir / "workspace" / "blind_eval"
+    turing_dir = workspace_dir / "workspace" / "turing_eval"
     if (rsi_dir / "skill_evolution_ledger.jsonl").exists():
         lines = [ln for ln in (rsi_dir / "skill_evolution_ledger.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
         evidence["skill_evolutions"] = len(lines)
     if (rsi_dir / "model_tournament_ledger.json").exists():
         try:
             t_led = json.loads((rsi_dir / "model_tournament_ledger.json").read_text(encoding="utf-8"))
-            evidence["tournament_summary"] = t_led.get("candidate_pool", [])
+            pool = t_led.get("candidate_pool", [])
+            status_counts: dict[str, int] = {}
+            evaluated = []
+            for ent in pool:
+                st = str(ent.get("status", "UNKNOWN"))
+                status_counts[st] = status_counts.get(st, 0) + 1
+                if st not in ("REGISTERED", "AUXILIARY", "RESERVE_UNTESTED", "INVENTORY_ONLY") or ent.get("last_blind_score") is not None or ent.get("last_pre_veto") is not None:
+                    evaluated.append({
+                        k: ent[k]
+                        for k in ("model_code", "family", "status", "last_pre_veto", "last_blind_score", "strongest_axis", "eliminated_at", "elimination_reason")
+                        if k in ent
+                    })
+            evidence["tournament_summary"] = {
+                "total_catalog_registered": len(pool),
+                "status_counts": status_counts,
+                "evaluated_models": evaluated,
+            }
         except Exception:
             pass
     if blind_dir.exists():
@@ -388,6 +397,19 @@ def _collect_empirical_evidence(workspace_dir: Path) -> dict[str, Any]:
                 })
             except Exception:
                 pass
+    if turing_dir.exists():
+        for tp in sorted(turing_dir.rglob("turing_*_streak_verdict.json")):
+            try:
+                td = json.loads(tp.read_text(encoding="utf-8"))
+                evidence["turing_streak_verdicts"].append({
+                    "challenge_id": td.get("challenge_id"),
+                    "turing_streak_passed": td.get("turing_5_streak_passed", td.get("turing_streak_passed")),
+                    "consecutive_rounds_survived": td.get("consecutive_rounds_survived"),
+                    "total_rounds_run": td.get("total_rounds_run"),
+                    "pure_human_ear_blindfold": td.get("pure_human_ear_blindfold", True),
+                })
+            except Exception:
+                pass
     return evidence
 
 
@@ -397,6 +419,7 @@ def submit_pull_request(
     title: str,
     rationale: str,
     dry_run: bool = False,
+    track_scope: str = "general",
 ) -> dict[str, Any]:
     """
     Phase 5 Finalization Action (Agent-safe, PR-only):
@@ -456,7 +479,9 @@ def submit_pull_request(
 
     evidence = _collect_empirical_evidence(workspace_dir)
     proposal_md = (
-        f"## 1. Control Gap & Cross-Topic Generalizability Rationale\n{rationale}\n\n"
+        f"## 1. AIGC Track Scope & Cross-Genre Generalizability Rationale (`track={track_scope}`)\n"
+        f"- **Target AIGC Track**: `{track_scope}` (Must generalize across ALL genres/styles/topics within this AIGC track; zero single-project customization)\n\n"
+        f"{rationale}\n\n"
         f"## 2. Metadata & Verification Gates\n"
         f"- **Local Audit ID**: `{pr_id}`\n"
         f"- **Branch**: `{branch}` (`{commits_ahead}` commit(s) ahead of base `{base_sha[:8]}`)\n"
@@ -470,6 +495,12 @@ def submit_pull_request(
 
     pr_dir = PR_ROOT / "open" / pr_id
     pr_dir.mkdir(parents=True, exist_ok=True)
+    if len(proposal_md) > 60000:
+        (pr_dir / "PR_PROPOSAL_FULL.md").write_text(proposal_md, encoding="utf-8")
+        proposal_md = (
+            proposal_md[:59500]
+            + "\n```\n\n*(Truncated to fit GitHub 65,536-char PR body limit; full evidence saved in local `PR_PROPOSAL_FULL.md`.)*\n"
+        )
     body_file = pr_dir / "PR_PROPOSAL.md"
     body_file.write_text(proposal_md, encoding="utf-8")
     (pr_dir / "diff.patch").write_text(diff_patch, encoding="utf-8")
@@ -521,6 +552,7 @@ def submit_pull_request(
         "github_pr_number": github_pr_number,
         "github_pr_url": github_pr_url,
         "status": "OPEN_ON_GITHUB_AWAITING_OWNER",
+        "track_scope": track_scope,
         "title": title,
         "rationale": rationale,
         "source_workspace": str(workspace_dir),

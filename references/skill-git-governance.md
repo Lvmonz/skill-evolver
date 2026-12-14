@@ -48,15 +48,17 @@ python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_
 ```
 仅在本任务 `.skill_worktrees/aigc-reverse-forge` 分支内修补通用控制漏洞，通过 `validate-skill` 元门禁后自动 Commit、推送至 GitHub `origin/rsi/*` 分支，并将 Diff 热注入本任务下一轮 `G_{k+1}`。
 
-### 第三步：用完以后向 GitHub 提交 PR（Phase 5 · `submit-pr`）
+### 第三步：细分赛道泛化自检并向 GitHub 提交 PR（Phase 5 · `submit-pr`）
 ```bash
 python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_blind_arena.py \
   skill-vcs submit-pr \
   --workspace <WORKSPACE_ROOT> \
-  --title "提炼自 <模态/流派> 逆向实战的通用控制升级" \
-  --rationale "<说明解决的通用控制盲区、跨选题普适性及本场双盲得分跃迁证据>"
+  --track <general|music|video|audio> \
+  --title "feat(<track>-rsi): <在整个细分 AIGC 赛道跨流派/跨题材通用的控制升级>" \
+  --rationale "<说明解决的赛道级通用控制盲区、跨流派反事实泛化证明（如音乐优化须对流行/摇滚/爵士/电子/交响/国风均通用）及本场盲测实证>"
 ```
-自动将 `rsi/*` 分支推送至 GitHub 并调用 `gh pr create --repo Lvmonz/aigc-reverse-forge --base main --head rsi/*` 创建真实 **GitHub Pull Request**（同时在本地 `pull_requests/open/` 保存离线提案与实证账本备份）。
+- **赛道级泛化硬门禁（Anti-Customization Gate）**：严禁向 PR 提交仅服务于当前单个任务、单个歌手/IP 或单一窄流派的定制提示词与特判规则（`validate-skill` 会自动扫描工作区 `corpus_manifest.json`、`genome_*.json` 与 `output/` 拦截一切单案名称泄漏）；所有进入 PR 的优化必须在对应细分 AIGC 赛道（如整个 AI 音乐赛道或整个 AI 视频赛道）具备开箱即用的跨题材泛化能力。
+- 自动将 `rsi/*` 分支推送至 GitHub 并调用 `gh pr create --repo Lvmonz/aigc-reverse-forge --base main --head rsi/*` 创建/更新真实 **GitHub Pull Request**（同时在本地 `pull_requests/open/` 保存离线提案与实证账本备份）。
 
 ---
 
