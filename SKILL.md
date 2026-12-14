@@ -9,14 +9,14 @@ description: 通用多模态 AIGC（视频 / 音频 / 音乐）从 0 到 1 工�
 
 ## 第零铁律：什么是「工业级 AIGC 工作流」（反照抄第一性原理 · 最高红线）
 
-> **我们逆向的是「输入任意新选题文本，就能从 0 到 1 稳定产出与参考作同档大师品质的可复用 AIGC 工业生产线」，绝不是「把原片/原曲喂给图生视频或音频参考节点去像素级/旋律级照抄翻唱」！**
+> **逆向对标验收默认使用相同的纯文本**。把用户提供或获准用于本次对标的原歌词、台词或剧本与标题放在顶层 `topic`，独立生成旋律、表演、声音与画面。换题量产只替换 `topic`，复用声学、光学和编排规则。正文不同时只比较同类制作质量，不得宣称通过同一文本的对标验收。
 
 全生命周期必须死守 **三条一票否决红线**：
 1. **绝对禁止上传原素材及其衍生切片上云（Zero Reference-Asset Injection）**：
    - **严禁**调用 `canvas_media_upload` / `upload_media` 将原参考视频、原图、原音频，或从原资产提取的**截帧、深度图、人声干声、纯伴奏分轨（如 Demucs `other.wav`）**上传喂给任何生成节点（如 `Suno Inspo`、`Mureka Extend`、`Img2Img`、`I2V`、`Voice Clone`）！
-   - 多模型协作所需的任何上游锚点（角色定妆卡、六宫格母板、参考音色、器乐动机），**必须 100% 在画布内由上游纯文生节点从 0 到 1 原生生成并通过 `canvas_edge_connect` 连线驱动**，确保改一个选题词即可一键量产全新作品。
+   - **所有媒体输入必须 100% 源于同画布纯文生节点**。角色、母板、音色和器乐动机等锚点只走画布连线。禁止用外部地址、素材 ID 或转写的逐帧、逐音符数据替代上传。
 2. **严禁像素级/波形级/旋律级照抄（Anti-Cloning Law）**：
-   - 原作仅作 **Phase 2 只读物理/声学规律取证** 与 **Phase 3 同流派商业品质双盲标尺**；**严禁**使用 `Chroma DTW`、`PSNR / SSIM / 波形 MSE` 等照抄指标排座次！
+   - 原始音视频和图像仅供本地只读取证与匿名品质盲评。严禁用 `Chroma DTW`、`PSNR / SSIM / 波形 MSE` 等相似度指标排名。生成前核对正文一致性，不计分。
 3. **GitHub 云端主干同步与 Human-Only Merge 铁律（禁止任何 AI Agent 合入或直改 `main`）**：
    - 本 Skill 权威仓库托管于 GitHub（`https://github.com/Lvmonz/aigc-reverse-forge`），本地发现路径（`~/.gemini/config/skills/aigc-reverse-forge` 等软链指向的 `aigc-reverse-forge-main`）受 **Agent `PreToolUse` Hook + Git `pre-push/pre-commit` 进程树 Hook + OS `0555` 只读锁**三重保护；
    - **所有 Agent 每次使用本 Skill 时**：必须第一时间执行 `Phase 0: skill-vcs bootstrap` **先从 GitHub 拉取更新本地 `main` 分支，再基于最新 `main` 切出独立 Worktree 分支（`.skill_worktrees/aigc-reverse-forge` 的 `rsi/*` 分支）进行自迭代，用完后在 Phase 5 运行 `skill-vcs submit-pr` 向 GitHub 提交 Pull Request**；除人类所有者本人外，任何 Agent 绝无权限合并 PR 或直推 `main`（详阅 [GitHub 协同与 Human-Only Hook 协议](./references/skill-git-governance.md)）。
@@ -94,7 +94,7 @@ python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimod
    - 持久态 `Meta-Skill Subagent` 仅在 `<WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge`（`rsi/*` 分支）内修补暴露的通用 Skill 控制漏洞 → 过 `validate-skill` 元门禁（失败自动 `git checkout` 回滚）→ **自动在 `rsi/*` 分支 Commit 并推送至 GitHub `origin/rsi/*`** → 下一轮 `creator-step` 自动置顶热注入该分支最新 Diff，**本任务立刻享受新 Skill，同时绝不干扰其他并发 Agent**！
 
 ### Phase 4：双盲胜出放行、纯内生画布校验与提示词六大标准终检
-仅在双场有效、离线核验通过、`gate1_hard_veto.passed == true` 且 `debiased_overall_gsb` 为 `REMAKE_BETTER / TIE / REMAKE_EDGE_OR_TIE` 时放行。
+以同一原件、同一验收口径的最新有效决胜裁决为准。双场有效、`blind-judge --verify-only` 退出码为 0、`gate1_hard_veto.passed == true` 且 `debiased_overall_gsb` 为 `REMAKE_BETTER / TIE / REMAKE_EDGE_OR_TIE` 才放行。池内第一名或画布预检通过均不能替代决胜。
 1. 运行 `validate-prompts <final_genome.json>` 校验 [工业级提示词标准](./references/industrial-prompt-standard.md)；
 2. 运行 `validate-canvas <exported_canvas.json>` 硬校验画布 **0 外部原素材上传节点、100% 纯内生 `0→1` 闭环**。
 

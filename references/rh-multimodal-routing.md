@@ -8,7 +8,7 @@
 
 ### 1. 纯内生 `0→1` 拓扑红线（严禁上传外部原素材）
 - **禁用外部参考上传**：在逆向工作流中**绝对禁止**使用 `canvas_media_upload` 上传原参考片、原音频或本地分离出的分轨/截帧去喂给下游节点！
-- **媒体槽只接同画布产物**。从纯文生节点经 `canvas_edge_connect` 或 `inputs.add` 接力，回读 `edges` 与目标 `data.inputs`。同题复用上游须核对节点、文本、成功状态与主输出版本，换题或不一致时重跑。禁止手填 URL、路径或 `referenceId / vocalId / melodyId / instrumentalId`。
+- **媒体槽只接同画布产物**。从纯文生节点经 `canvas_edge_connect` 或 `inputs.add` 接力，回读 `edges` 与目标 `data.inputs`。复用前核对节点、全部输入、成功状态和主输出版本。换题只可复用与 `topic` 无关且核验一致的锚点，受影响的节点及下游重跑。禁止手填 URL、路径或 `referenceId / vocalId / melodyId / instrumentalId`。
 
 ### 2. 三阶漏斗扩筛与收敛机制（`model_tournament_ledger.json`）
 1. **`G0` 逐项核对目录**。用 `canvas_model_search(type=<"video"|"audio">, all=true)` 查到末页，将可用代码按 P0 主力、P1 异构挑战、P2 辅助分组，合并的旧版记 `also_covers`。优先实测不同架构和输入方式。未测项标 `RESERVE_UNTESTED` 并说明原因，区分歌曲与同品牌短音频入口。

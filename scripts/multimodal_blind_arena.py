@@ -142,6 +142,17 @@ def has_media_literal(value: Any, canvas_id: str | None = None) -> bool:
     return isinstance(value, str) and bool(MEDIA_LITERAL.search(value))
 
 
+def _lyric_lines(value: Any) -> list[str]:
+    """Compare text inputs only. Preserve line order and repeats, ignoring standalone section labels."""
+    if isinstance(value, str):
+        return [s for line in value.splitlines() if (s := line.strip()) and not SECTION_TAG.fullmatch(s)]
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return [s for part in value for s in _lyric_lines(part)]
+    raise ValueError("Lyrics must be text, lines or ordered sections.")
+
+
 def validate_genome_dict(genome: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     if has_media_literal(genome):
@@ -170,6 +181,8 @@ def validate_genome_dict(genome: dict[str, Any]) -> list[str]:
         errors.append("genes must contain non-empty 'shots' (video) or 'segments' (audio/music).")
 
     if modality == "music":
+        topic = genome["topic"] if isinstance(genome.get("topic"), dict) else {}
+        fixed_lyrics = "lyrics" in topic
         model = str(genome.get("model_code") or payload.get("modelCode") or payload.get("model_code") or "")
         variants = payload.get("variants", {"compiled": {"model_code": model, "params": payload.get("params", {})}})
         if not isinstance(variants, dict) or not variants or not all(isinstance(v, dict) for v in variants.values()):
@@ -193,22 +206,37 @@ def validate_genome_dict(genome: dict[str, Any]) -> list[str]:
             for key in ("tags", "instrumental_prompt"):
                 if params.get(key):
                     pos_entries.append((f"{slot}.{key}", str(params[key])))
-            texts.extend(fields.get(k, "") for k in ("structured_lyrics_prompt", "lyrics"))
+            suno_song = fixed_lyrics and code in SUNO_MODE_GUARDS
+            if "title" in topic and ("title" in fields or suno_song) and fields.get("title") != topic["title"]:
+                errors.append(f"{slot}: compiled title differs from topic.title")
+            if fixed_lyrics and any(fields.get(k) in (True, "true") for k in ("autoLyrics", "make_instrumental")):
+                errors.append(f"{slot}: disable autoLyrics and instrumental mode when supplying topic.lyrics")
+            texts.extend(fields[k] for k in ("structured_lyrics_prompt", "lyrics") if k in fields)
             if "-suno-" in code or (fields.get("tags") and "lyrics" not in fields):
-                texts.append(fields.get("prompt", ""))
+                if "prompt" in fields or suno_song:
+                    texts.append(fields.get("prompt", ""))
             elif fields.get("prompt"):
                 pos_entries.append((f"{slot}.prompt", str(fields["prompt"])))
         dialect = (invariants.get("inline_cues_verified") is True and models == {model}
                    and model.startswith("text-music-rhart-audio-suno-v6-")
                    and re.fullmatch(r"(?:rsi_)?G[1-9]\d*", str(genome.get("round_id"))))
-        if not dialect:
-            for segment in units.values():
-                texts.append(segment.get("tag", ""))
-                lines = segment.get("lyrics") or []
-                texts.extend(lines if isinstance(lines, list) else [lines])
-            if any(re.search(r"[\[\]]", SECTION_TAG.sub("", line)) for text in texts if text
-                   for line in (text if isinstance(text, list) else [text])):
+        segments = [s["lyrics"] for s in units.values() if "lyrics" in s]
+        try:
+            if fixed_lyrics:
+                expected = _lyric_lines(topic["lyrics"])
+                if not str(topic.get("title") or "").strip() or any(
+                        re.match(r"^\[(?:\d+|[a-z]+):", s, re.I) for s in expected):
+                    errors.append("Supply topic.title and clean lyrics without timestamp or metadata tags.")
+                if not expected or not texts or any(_lyric_lines(t) != expected for t in texts):
+                    errors.append("Compiled singing inputs must preserve topic.lyrics in order, including repeated lines.")
+                if segments and _lyric_lines(segments) != expected:
+                    errors.append("Segment lyrics differ from topic.lyrics.")
+            tags = [s.get("tag", "") for s in units.values()]
+            if not dialect and any(re.search(r"[\[\]]", SECTION_TAG.sub("", line))
+                                   for line in _lyric_lines([texts, segments, tags])):
                 errors.append("Lyrics accept only short section tags. Move performance and arrangement cues to style/tags.")
+        except ValueError as exc:
+            errors.append(str(exc))
 
     for uk, uv in sorted(units.items()):
         if modality == "video" and "visual_director_prompt" in uv:
@@ -757,7 +785,8 @@ def build_judge_prompt(modality: str, ext: str, opt_s1: dict[str, Any], opt_s2: 
 
     return (
         "你是物理隔离双盲考场中的顶尖品控总监（评委 Subagent）。不要读取任何外部本地 SKILL 文件。\n"
-        "【反照抄评审铁律】：两份样本是同一流派与制作范式下的独立作品。严禁考核两者是否逐帧/逐音符旋律雷同！只按『哪一件达到了真人大师实拍/顶级录音室水准，哪一件暴露了 AI 廉价生成感或压缩残次感』公正评判！\n"
+        "两份样本独立制作，可共用歌词、台词或剧本。文本相同不加减分，按各自的咬字、呼吸、表演与编排评价表达质量。"
+        "只比较同流派制作水准与可感知瑕疵，禁止按像素、波形或旋律重合度排名。\n"
         f"{modality_rubric}\n\n"
         + ("两份 MP3 仅供试听，探针来自转码前的完整 PCM。不得按试听编码推断音源码率。\n" if ext == "mp3" else "")
         + "两样本各自保留全长。分段连续播放至尾声，仅实际完成审听或审看后才填对应 specimen_X_review_complete=true。"
@@ -1098,6 +1127,7 @@ def run_multi_blind_tournament(
 REQUIRED_SKILL_INVARIANTS = {
     "SKILL.md": [
         "canvas_media_upload",
+        "topic",
         "Chroma DTW",
         "personal",
         "remainMoney",
@@ -1118,11 +1148,13 @@ REQUIRED_SKILL_INVARIANTS = {
     "references/codex-dual-subagent-prompts.md": [
         "persistent",
         "ephemeral",
+        "--verify-only",
         "meta-skill-evolve",
         "creator-step",
     ],
     "references/industrial-prompt-standard.md": [
         "Zero Reference-Asset Injection",
+        "topic.lyrics",
         "1.0x",
         "LUFS",
     ],
@@ -1401,7 +1433,8 @@ def run_creator_persistent_step(round_id: str, workspace_dir: Path, user_prompt:
     doctrine_reminder = (
         f"【本任务绑定隔离 Skill Worktree】：`{active_wt}`（分支 `{wt_info['branch_name']}`）。\n"
         "【第零铁律硬约束】：1) 绝对禁止调用 `canvas_media_upload` 上传原参考片/原曲或本地拆解分轨/截帧照抄！"
-        "整条 `rhTV` 工作流必须 100% 纯内生 `0->1` 可换题独立运行；"
+        "`rhTV` 媒体必须 100% 同画布纯文生 `0->1`。逆向验收默认将可用原歌词、台词或剧本及标题放在顶层 `topic`，换题只替换文本。"
+        "禁止按像素、波形或旋律相似度排名。池内首名须另核决胜裁决才能放行。\n"
         "2) 前期尽可能覆盖 `rhTV` 全部可用异构模型家族，通过 `pre-veto` 与双盲 RSI 连续减半缩小包围圈、按专长组建纯内生多模型协作 DAG，最后聚焦冠军模型专属方言与旋钮打穿双盲对抗！\n\n"
     )
     full_prompt = f"{hot_prefix}{doctrine_reminder}{user_prompt}"
@@ -1560,7 +1593,7 @@ def main() -> None:
         except ValueError as exc:
             raise SystemExit(str(exc)) from None
         print(json.dumps(verdict, ensure_ascii=False, indent=2))
-        if not verdict["pre_arena_hard_spec_veto"]["passed"] or (args.verify_only and not verdict["final_passed"]):
+        if not verdict["final_passed"]:
             sys.exit(1)
 
     elif args.cmd == "validate-skill":

@@ -32,7 +32,7 @@ python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_
 
 1. **`G0` · 全目录可用模型最大化扩筛态（Maximize Model Exploration）**：
    - 调用 `mcp__rhTV__canvas_model_search(type=..., all=true)` 枚举全部 `available=true` 的异构模型家族，按 `P0 / P1 / P2` 优先级全量写入 `workspace/rsi/model_tournament_ledger.json`；
-   - 审看/聆听原作提取**可迁移物理/声学与结构配方**（**严禁照搬原作像素、干声分轨或受版权保护的原词原旋律，严禁向 `rhTV` 上传任何原素材及其衍生切片！**）；
+   - 逆向验收默认把可用的原歌词、台词或剧本与标题放入顶层 `topic`，各路线共用同一正文。换题测试单独记录。原媒体只读取证，严禁向 `rhTV` 上传原片、原声、分轨或截帧。所有媒体输入都要追溯到同画布纯文生节点。
    - 构建不绑定单一模型私有黑话的通用基因组 `genome_G0.json`（必过 `validate-prompts`），在魔鬼测试切片（Canary Anchor）或省流全曲档上对池内各异构模型家族尽可能广泛地并行打样；
    - 各轮在账本对应参赛项的 `<round_id>.raw_sha256` 登记下载原件摘要。预检、排名、决胜均传原件，有 MP3 约定档位时同传 `--min-mp3-kbps <档位>`。已转 WAV 不能反证原始码率，局部限频须分段复听。
 
@@ -49,13 +49,13 @@ python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_
 
 ## 三、内环双盲评委（`Ephemeral Judge Subagents`）反照抄品质标尺
 
-评委严禁考核“复刻品与原作某一帧动作或某一句旋律音高是否一模一样”，**必须以「同一流派/题材下的两件独立商业作品，哪一件达到了真人大师实拍/顶级录音室水准，哪一件露出了 AI 廉价破绽」为唯一准绳**：
+评委只比较独立制作的品质。共用文本时考察咬字、重音、呼吸、表演与编排如何服务正文。文本相同不加减分，严禁按逐帧、逐音符重合或 Chroma DTW、PSNR、SSIM、波形 MSE 排名。
 
 - **五维权重（`1.0~5.0` 分）**：`axis_1_deep_texture (25% 光学/声学材质真实度与模拟滚降)`、`axis_2_identity_world (20% 角色/声线与空间调性恒定)`、`axis_3_physics_dynamics (20% 物理因果/演奏微律动与 Crest 动态起伏)`、`axis_4_structure_emotion (20% 叙事钩子/多幕曲式呼吸与感染力)`、`axis_5_sync_coherence (15% 瞬态同步/咬字清晰度与声场融合)`。
 - **只用标准匿名考场**。路径和提示均隐藏模型、原作身份与正反序。逐对评审，最多并行两场。缺评、占位或超时（`ARENA_JUDGE_TIMEOUT_SEC` 默认 300）换新沙箱，最多 3 次。缺评或单场硬否决时停止减半。
 - **两侧全长连续审看或审听**。音频只加固定增益。任一 WAV 超过 10 MiB，两侧均用去元数据的 320 kb/s MP3 试听，探针取转码前 PCM。音频评委用 medium，分窗听至末尾，高频与空间须另用双声道原采样率复听。
-- **热更新前核验胜出记录**。用 `blind-judge --verify-only` 传同一模态、原件、码率档、裁决中的 `--round-id` 与该对目录 `--out-dir`。仅核验脚本、输入、双场记录和裁决的一致性及放行状态。缺凭据或已破盲的结果仅供诊断，须用标准入口重评。
-- **最终放行须双场均无硬否决**，且 `debiased_overall_gsb` 为 `REMAKE_BETTER / TIE / REMAKE_EDGE_OR_TIE`。一胜一负记 `SPLIT`，不计平局。按排名减半，保留单科长板和异构组队建议。
+- **热更新前核验决胜记录**。用 `blind-judge --verify-only` 传同一模态、原件、码率档、裁决中的 `--round-id` 与该对目录 `--out-dir`。缺凭据或破盲须重评。账本分开记录池内排名、验收所用正文版本与最新有效决胜结果，`final_passed=false` 时继续迭代，禁止沿用旧胜出结论。
+- **决胜与离线核验均仅在放行时退出 0**。须双场均无硬否决，且 `debiased_overall_gsb` 为 `REMAKE_BETTER / TIE / REMAKE_EDGE_OR_TIE`。一胜一负记 `SPLIT`。保留有效负判，按短板改进。
 
 ---
 
