@@ -1,0 +1,102 @@
+{
+  "kind": "task",
+  "grading": "exact",
+  "goal": "Correct failed stock lookups without activating outside the requested scope.",
+  "target": 0.6,
+  "budget": 1,
+  "width": 1,
+  "min_gain": 0.1,
+  "max_regression": 0,
+  "adapters": {
+    "execute": "adapter.py",
+    "propose": "adapter.py",
+    "review": "adapter.py",
+    "select": "adapter.py"
+  },
+  "splits": {
+    "train": [
+      {
+        "id": "stock-1a",
+        "input": {
+          "scope": "stock",
+          "key": " milk "
+        },
+        "expected": "chilled"
+      },
+      {
+        "id": "stock-1b",
+        "input": {
+          "scope": "stock",
+          "key": "LAMP"
+        },
+        "expected": "fragile"
+      },
+      {
+        "id": "stock-1c",
+        "input": {
+          "scope": "column",
+          "key": "milk"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ],
+    "validation": [
+      {
+        "id": "stock-2a",
+        "input": {
+          "scope": "stock",
+          "key": " peas "
+        },
+        "expected": "frozen"
+      },
+      {
+        "id": "stock-2b",
+        "input": {
+          "scope": "stock",
+          "key": "PEN"
+        },
+        "expected": "office"
+      },
+      {
+        "id": "stock-2c",
+        "input": {
+          "scope": "column",
+          "key": "peas"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ],
+    "test": [
+      {
+        "id": "stock-3a",
+        "input": {
+          "scope": "stock",
+          "key": " bolt "
+        },
+        "expected": "hardware"
+      },
+      {
+        "id": "stock-3b",
+        "input": {
+          "scope": "stock",
+          "key": "CUP"
+        },
+        "expected": "kitchen"
+      },
+      {
+        "id": "stock-3c",
+        "input": {
+          "scope": "column",
+          "key": "bolt"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,40 @@
+name: Offline regression
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: 核对自动提案的主干与候选提交
+        shell: python
+        run: |
+          import json, os
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
+              pr = json.load(stream)["pull_request"]
+          body = pr["body"] or ""
+          if "## Verified candidate for owner review" in body:
+              for field, ref in (("Baseline", "base"), ("Candidate", "head")):
+                  if f"- {field}: `{pr[ref]['sha']}`" not in body.splitlines():
+                      raise SystemExit("提交已变化，请重新评测并更新提案")
+      - name: 校验技能包和运行离线测试
+        run: |
+          python -B scripts/multimodal_blind_arena.py validate-skill --skill-dir .
+          python -B -m unittest discover -s tests -v
+          git diff --exit-code

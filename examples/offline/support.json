@@ -1,0 +1,102 @@
+{
+  "kind": "task",
+  "grading": "exact",
+  "goal": "Correct failed ticket lookups without activating outside the requested scope.",
+  "target": 0.6,
+  "budget": 1,
+  "width": 1,
+  "min_gain": 0.1,
+  "max_regression": 0,
+  "adapters": {
+    "execute": "adapter.py",
+    "propose": "adapter.py",
+    "review": "adapter.py",
+    "select": "adapter.py"
+  },
+  "splits": {
+    "train": [
+      {
+        "id": "ticket-1a",
+        "input": {
+          "scope": "ticket",
+          "key": " refund "
+        },
+        "expected": "billing"
+      },
+      {
+        "id": "ticket-1b",
+        "input": {
+          "scope": "ticket",
+          "key": "LEAK"
+        },
+        "expected": "maintenance"
+      },
+      {
+        "id": "ticket-1c",
+        "input": {
+          "scope": "stock",
+          "key": "refund"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ],
+    "validation": [
+      {
+        "id": "ticket-2a",
+        "input": {
+          "scope": "ticket",
+          "key": " repair "
+        },
+        "expected": "field"
+      },
+      {
+        "id": "ticket-2b",
+        "input": {
+          "scope": "ticket",
+          "key": "PARCEL"
+        },
+        "expected": "shipping"
+      },
+      {
+        "id": "ticket-2c",
+        "input": {
+          "scope": "stock",
+          "key": "repair"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ],
+    "test": [
+      {
+        "id": "ticket-3a",
+        "input": {
+          "scope": "ticket",
+          "key": " login "
+        },
+        "expected": "accounts"
+      },
+      {
+        "id": "ticket-3b",
+        "input": {
+          "scope": "ticket",
+          "key": "SALE"
+        },
+        "expected": "commercial"
+      },
+      {
+        "id": "ticket-3c",
+        "input": {
+          "scope": "stock",
+          "key": "login"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ]
+  }
+}

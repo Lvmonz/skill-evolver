@@ -1,0 +1,57 @@
+{
+  "kind": "joint",
+  "goal": "Resolve dispatch orders across depot and carrier lookups, and diagnose capitalization mismatches.",
+  "project": ".",
+  "optimizer": "optimizer",
+  "targets": [
+    {
+      "skill": "depot",
+      "plan": "depot.json",
+      "reason": "Padded depot names prevent routing to a warehouse."
+    },
+    {
+      "skill": "carrier",
+      "plan": "carrier.json",
+      "reason": "Padded carrier names prevent assignment to the delivery service."
+    }
+  ],
+  "meta_plan": "meta.json",
+  "integration": {
+    "adapter": "adapter.py",
+    "repeats": 1,
+    "min_gain": 0.1,
+    "cases": [
+      {
+        "id": "dispatch-depot-only",
+        "input": {"scope": "depot", "key": " airport "},
+        "expected": "D07",
+        "critical": true
+      },
+      {
+        "id": "dispatch-carrier-only",
+        "input": {"scope": "carrier", "key": " kite "},
+        "expected": "C07",
+        "critical": true
+      },
+      {
+        "id": "dispatch-combined",
+        "input": {"scope": "dispatch", "fields": {"depot": " harbor ", "carrier": " swift "}},
+        "expected": {"depot": "D08", "carrier": "C08"},
+        "critical": true
+      },
+      {
+        "id": "dispatch-diagnosis",
+        "input": {"scope": "diagnose", "observed": "ORCHID", "canonical": "orchid"},
+        "expected": ["casefold"],
+        "critical": true
+      },
+      {
+        "id": "dispatch-negative",
+        "input": {"scope": "tracking", "key": "harbor"},
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ]
+  }
+}
