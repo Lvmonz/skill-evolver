@@ -4,13 +4,13 @@
     "aigc-reverse-forge",
     "aivideo-reverse-forge"
   ],
-  "version": "5.1.0",
+  "version": "5.2.0",
   "governance_mode": "github_pr_human_only_merge_triple_hook",
   "github_repo": "Lvmonz/skill-evolver",
   "github_remote_url": "https://github.com/Lvmonz/skill-evolver.git",
   "readonly_main_checkout": "~/.local/share/skill-git-hub/skill-evolver-main",
   "pull_request_inbox": "~/.local/share/skill-git-hub/pull_requests",
   "human_only_cli": "~/.local/bin/aigc-skill-pr",
-  "last_merged_github_pr": 5,
-  "updated_at": "2026-12-15T14:48:11+00:00"
+  "last_merged_github_pr": 6,
+  "updated_at": "2026-12-15T14:59:27+00:00"
 }

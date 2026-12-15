@@ -8,7 +8,7 @@
 
 ## 旧 AIGC 项目专用命令
 
-仅在原项目本机环境使用 `scripts/multimodal_blind_arena.py skill-vcs`。该路径绑定了原有的 GitHub 仓库及本地目录。它的 `bootstrap` 是从本地 main 克隆的任务分支，与通用实验的一候选一工作树不同。先查本地版本，显式请求同步时才运行 `sync-main`。旧任务分支与当前 main 可能分叉，禁止覆盖正在使用的副本。
+仅在原项目本机环境使用 `scripts/multimodal_blind_arena.py skill-vcs`。该路径绑定了原有的 GitHub 仓库及本地目录。它的 `bootstrap` 是从本地 main 克隆的任务分支，与通用实验的一候选一工作树不同。受管新任务由[启动协议](startup.md)统一检查更新。单独调用 bootstrap 仍不联网，显式请求同步时才运行 `sync-main`。旧任务分支与当前 main 可能分叉，禁止覆盖正在使用的副本。
 
 - `bootstrap --workspace <工作区>` 建立或复用任务分支。分支内的本地提交不代表已推送。若本地 main 没有此新版，克隆到的也将是旧版。
 - 用可信版本的脚本运行 `submit-pr --workspace "$WORKSPACE" --title "$TITLE" --rationale "$WHY" --dry-run`。离线预览只使用本地缓存的主干，`promotion_verified: false` 表示尚未复核实验。预览不会推送，也不会创建 PR。

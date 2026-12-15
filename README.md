@@ -1,9 +1,10 @@
-# skill-evolver v5.1
+# skill-evolver v5.2
 
-用留出的任务检验一条修改能否复用。既可以迭代业务 Skill，也可以评估优化器本身，或在同一目标下联合改进多个包。候选只写到独立工作区，原有安装保持不变。
+用留出的任务检验一条修改能否复用。既可以迭代业务 Skill，也可以评估优化器本身，或在同一目标下联合改进多个包。候选只写到独立工作区，实验候选不会覆盖安装。受管安装在每个新任务开始时检查并同步 GitHub main，随后使用该任务的独立快照。
 
 | 目标 | 入口 |
 |---|---|
+| 新任务检查主干、离线启动与固定版本恢复 | [启动协议](references/startup.md) |
 | 真实优化前先对齐用户目标与评判口径 | [阶段 0 与记录模板](references/alignment/README.md) |
 | 让 Agent 使用本包 | [SKILL.md](SKILL.md) |
 | 优化一个目标 Skill | [任务与实验计划](references/experiments.md) |
