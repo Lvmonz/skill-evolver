@@ -1,9 +1,9 @@
 ---
-name: aigc-reverse-forge
+name: skill-evolver
 description: 通用多模态 AIGC（视频 / 音频 / 音乐）从 0 到 1 工业级生成生产线逆向、全目录可用模型广谱扩筛与异构协同收敛、音乐模态 100% 纯人类听觉与编曲旋律设计逆向（零工程报表蒙眼盲听图灵捉鬼）、基于 Codex CLI (gpt-6.3-astra Persistent Mode) 的「每次使用先从 GitHub 拉新本地 main → 独立分支 Worktree 内环对抗 & 外环 Meta-Skill 自进化 → 完工向 GitHub 提 PR（三重 Hook 禁止一切 Agent 合入 main）」双环 RSI 工作流及 RunningHub 画布自动导出 Master Skill（v4.4）。
 ---
 
-# AIGC Multi-Modal Reverse Forge v4.4（纯内生 0→1 生产线逆向 × 音乐纯人类听觉图灵范式 × GitHub 分支自进化）
+# Skill Evolver v4.4（纯内生 0→1 生产线逆向 × 音乐纯人类听觉图灵范式 × GitHub 分支自进化）
 
 ---
 
@@ -18,8 +18,8 @@ description: 通用多模态 AIGC（视频 / 音频 / 音乐）从 0 到 1 工�
 2. **严禁像素级/波形级/旋律级照抄（Anti-Cloning Law）**：
    - 原作仅作本地只读规律学习与匿名品质盲评标尺（单作对标支持将获准对标的原词/剧本置于顶层 `topic` 做同文纯 `0→1` 盲评；多作歌手/导演风格语料库逆向则必须创作 100% 全新原创 `topic` 词曲/剧本参加 `K 真 + 1 创` 图灵捉鬼）；**严禁**使用 `Chroma DTW`、`PSNR / SSIM / 波形 MSE` 等照抄相似度指标排名！
 3. **GitHub 云端主干同步与 Human-Only Merge 铁律（禁止任何 AI Agent 合入或直改 `main`）**：
-   - 本 Skill 权威仓库托管于 GitHub（`https://github.com/Lvmonz/aigc-reverse-forge`），本地主干受 **Agent `PreToolUse` Hook + Git `pre-push/pre-commit` 进程树 Hook + OS `0555` 只读锁**三重保护；
-   - **所有 Agent 每次使用本 Skill 时**：必须第一时间执行 `Phase 0: skill-vcs bootstrap` 从 GitHub 拉取更新本地 `main` 并切出独立分支 `.skill_worktrees/aigc-reverse-forge`（`rsi/*`），在分支内热进化，Phase 5 运行 `skill-vcs submit-pr` 向 GitHub 提 PR（详阅 [GitHub 协同与 Human-Only Hook 协议](./references/skill-git-governance.md)）。
+   - 本 Skill 权威仓库托管于 GitHub（`https://github.com/Lvmonz/skill-evolver`），本地主干受 **Agent `PreToolUse` Hook + Git `pre-push/pre-commit` 进程树 Hook + OS `0555` 只读锁**三重保护；
+   - **所有 Agent 每次使用本 Skill 时**：必须第一时间执行 `Phase 0: skill-vcs bootstrap` 从 GitHub 拉取更新本地 `main` 并切出独立分支 `.skill_worktrees/skill-evolver`（`rsi/*`），在分支内热进化，Phase 5 运行 `skill-vcs submit-pr` 向 GitHub 提 PR（详阅 [GitHub 协同与 Human-Only Hook 协议](./references/skill-git-governance.md)）。
 
 ---
 
@@ -46,10 +46,10 @@ description: 通用多模态 AIGC（视频 / 音频 / 音乐）从 0 到 1 工�
 
 ### Phase 0：每次使用先从 GitHub 更新本地 `main` 并检出独立 Worktree 分支（必做第一步）
 ```bash
-python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimodal_blind_arena.py \
+python3 /Users/jackchi/.gemini/config/skills/skill-evolver/scripts/multimodal_blind_arena.py \
   skill-vcs bootstrap --workspace <WORKSPACE_ROOT> --task-slug <modality>-<topic_slug>
 ```
-此后本任务全部文档读取、脚本调用与自进化一律使用 `<WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/` 下的副本！
+此后本任务全部文档读取、脚本调用与自进化一律使用 `<WORKSPACE_ROOT>/.skill_worktrees/skill-evolver/` 下的副本！
 
 ### Phase 1：前置前沿生成与评测最佳实践调研
 识别模态（`video` / `audio` / `music`）与评测模式（单作双盲对决 vs 多作语料库 `K 真 + 1 假` 图灵盲测），对照本 Worktree 下 [RH 全目录扩筛与纯内生多模型协作路由手册](./references/rh-multimodal-routing.md) 落盘 `workspace/rsi/best_practices_init.md`。
@@ -72,10 +72,10 @@ python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimod
 
 3. **外环 · `Persistent Meta-Skill Subagent`（每轮必跑 · 独立分支热进化）**：
    ```bash
-   python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_blind_arena.py \
+   python3 <WORKSPACE_ROOT>/.skill_worktrees/skill-evolver/scripts/multimodal_blind_arena.py \
      meta-skill-evolve --round-id rsi_G{k} --workspace <WORKSPACE_ROOT>
    ```
-   仅在 `.skill_worktrees/aigc-reverse-forge`（`rsi/*` 分支）修补**在所属细分 AIGC 赛道（如整个音乐赛道、整个视频赛道或整个配音赛道）跨流派/跨题材普遍成立的通用规律**（严禁写入单案歌手名、作品名，亦严禁把仅适用于单一窄流派/单一题材的配器或镜头定制特征固化进全局 Skill！），过 `validate-skill` 自动 commit 并置顶热注入下一轮 `creator-step`。
+   仅在 `.skill_worktrees/skill-evolver`（`rsi/*` 分支）修补**在所属细分 AIGC 赛道（如整个音乐赛道、整个视频赛道或整个配音赛道）跨流派/跨题材普遍成立的通用规律**（严禁写入单案歌手名、作品名，亦严禁把仅适用于单一窄流派/单一题材的配器或镜头定制特征固化进全局 Skill！），过 `validate-skill` 自动 commit 并置顶热注入下一轮 `creator-step`。
 
 ### Phase 4：通关放行、纯内生全图 DAG 校验与提示词终检
 达成决胜双盲胜出（或语料库连续 `N` 轮纯听觉图灵盲测 `100%` 零识破通关）后：
@@ -86,7 +86,7 @@ python3 /Users/jackchi/.gemini/config/skills/aigc-reverse-forge/scripts/multimod
 1. 在 `rhTV` 个人空间（`0` 积分纯搭建不自动扣费）新建精简可换题生产画布（含一键换题量产指南并过 `canvas_node_estimate` 预检）；
 2. **强制收官动作 —— 推送 `rsi/*` 分支并向 GitHub 提交 PR，严禁尝试合并 `main`**：
    ```bash
-   python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_blind_arena.py \
+   python3 <WORKSPACE_ROOT>/.skill_worktrees/skill-evolver/scripts/multimodal_blind_arena.py \
      skill-vcs submit-pr --workspace <WORKSPACE_ROOT> --track <general|music|video|audio> \
      --title "<所属细分 AIGC 赛道的通用控制升级摘要>" \
      --rationale "<赛道级控制盲区根因、跨流派/跨题材泛化性自证（Counterfactual Test）与本场盲测通关实证>"

@@ -1358,7 +1358,7 @@ REQUIRED_SKILL_INVARIANTS = {
 
 
 def validate_skill_directory(skill_dir: Path, workspace_dir: Path | None = None) -> list[str]:
-    """Deterministic Meta-Gate protecting `aigc-reverse-forge` during Outer-Loop self-evolution."""
+    """Deterministic Meta-Gate protecting `skill-evolver` during Outer-Loop self-evolution."""
     errors: list[str] = []
     for rel, required_tokens in REQUIRED_SKILL_INVARIANTS.items():
         fp = skill_dir / rel
@@ -1543,7 +1543,7 @@ def run_meta_skill_evolution(round_id: str, workspace_dir: Path, skill_dir: Path
     before_map = _snapshot_skill(active_wt, backup_dir)
 
     meta_prompt = (
-        f"你是 `aigc-reverse-forge` 的【外环元技能进化架构师（Persistent Meta-Skill Subagent）】。当前刚完成内环轮次 `{round_id}`。\n"
+        f"你是 `skill-evolver` 的【外环元技能进化架构师（Persistent Meta-Skill Subagent）】。当前刚完成内环轮次 `{round_id}`。\n"
         f"工作区路径：`{workspace_dir}`；本任务专属隔离 Git Worktree 技能分支路径：`{active_wt}`（分支 `{wt_info['branch_name']}`，严禁修改全局只读 main 目录！）。\n"
         "请严格执行以下复盘与分支内热进化任务：\n"
         "1. 审阅本轮工作区产出（`workspace/rsi/model_tournament_ledger.json`、本轮基因组与运行报告、`workspace/blind_eval/` 或 `workspace/turing_eval/` 下的盲听/盲评裁决），对照本 Worktree 中的技能文件。\n"

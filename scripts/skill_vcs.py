@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-GitHub-Backed Git Worktree, Auto-Main-Sync & Pull Request Governance Engine for `aigc-reverse-forge` (v4.4)
+GitHub-Backed Git Worktree, Auto-Main-Sync & Pull Request Governance Engine for `skill-evolver` (v4.4)
 
 Workflow Lifecycle for Every AI Agent:
-1. Local Discovery: Agents find the skill locally at `~/.gemini/config/skills/aigc-reverse-forge`
-   (symlinked to `/Users/jackchi/.local/share/skill-git-hub/aigc-reverse-forge-main`).
+1. Local Discovery: Agents find the skill locally at `~/.gemini/config/skills/skill-evolver`
+   (symlinked to `/Users/jackchi/.local/share/skill-git-hub/skill-evolver-main`).
 2. First Step on Every Use (`skill-vcs bootstrap`):
-   - Acquires an exclusive file lock and pulls/fast-forwards local `aigc-reverse-forge-main` from
-     GitHub `https://github.com/Lvmonz/aigc-reverse-forge.git` (`origin/main`), then re-locks it `0555/0444`;
-   - Checks out an isolated per-workspace branch worktree `<WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge`
+   - Acquires an exclusive file lock and pulls/fast-forwards local `skill-evolver-main` from
+     GitHub `https://github.com/Lvmonz/skill-evolver.git` (`origin/main`), then re-locks it `0555/0444`;
+   - Checks out an isolated per-workspace branch worktree `<WORKSPACE_ROOT>/.skill_worktrees/skill-evolver`
      on branch `rsi/<task_slug>-<date>-<id>` tracking the freshly updated `origin/main`, with `0555`
      `pre-commit` & `pre-push` hooks preventing any Agent push to `main`.
 3. Self-Iteration (`meta-skill-evolve`):
@@ -33,13 +33,14 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-SKILL_NAME = "aigc-reverse-forge"
-GITHUB_REPO_SLUG = "Lvmonz/aigc-reverse-forge"
+SKILL_NAME = "skill-evolver"
+GITHUB_REPO_SLUG = "Lvmonz/skill-evolver"
 GITHUB_REMOTE_URL = f"https://github.com/{GITHUB_REPO_SLUG}.git"
 GH_BIN = "/opt/homebrew/bin/gh"
 
 HUB_ROOT = Path(os.environ.get("SKILL_GIT_HUB_ROOT", "/Users/jackchi/.local/share/skill-git-hub"))
 MAIN_CHECKOUT = HUB_ROOT / f"{SKILL_NAME}-main"
+LEGACY_MAIN_CHECKOUT = HUB_ROOT / "aigc-reverse-forge-main"
 PR_ROOT = HUB_ROOT / "pull_requests"
 VERIFIER_SCRIPT = HUB_ROOT / "bin" / "verify_human_push.py"
 SYNC_LOCK_PATH = HUB_ROOT / ".sync_main.lock"
@@ -48,9 +49,9 @@ READONLY_LOCK_FILE = ".readonly_main_lock"
 
 def _git(cwd: Path, *args: str, check: bool = True, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     merged_env = os.environ.copy()
-    merged_env.setdefault("GIT_AUTHOR_NAME", "AIGC-Reverse-Forge-RSI")
+    merged_env.setdefault("GIT_AUTHOR_NAME", "Skill-Evolver-RSI")
     merged_env.setdefault("GIT_AUTHOR_EMAIL", "rsi-agent@local.skill-hub")
-    merged_env.setdefault("GIT_COMMITTER_NAME", "AIGC-Reverse-Forge-RSI")
+    merged_env.setdefault("GIT_COMMITTER_NAME", "Skill-Evolver-RSI")
     merged_env.setdefault("GIT_COMMITTER_EMAIL", "rsi-agent@local.skill-hub")
     merged_env.setdefault("GIT_TERMINAL_PROMPT", "0")
     if env:
@@ -161,7 +162,7 @@ def install_client_git_hooks(repo_dir: Path) -> None:
 
 def ensure_worktree_not_readonly_main(skill_dir: Path) -> None:
     resolved = skill_dir.resolve()
-    if (resolved / READONLY_LOCK_FILE).exists() or resolved == MAIN_CHECKOUT.resolve():
+    if (resolved / READONLY_LOCK_FILE).exists() or resolved in (MAIN_CHECKOUT.resolve(), LEGACY_MAIN_CHECKOUT.resolve()):
         raise RuntimeError(
             f"SAFETY LOCK: Direct mutation of global read-only main checkout ({resolved}) is STRICTLY FORBIDDEN! "
             "Run `skill-vcs bootstrap --workspace <WORKSPACE_ROOT>` to sync latest main and open an isolated worktree branch."
@@ -170,7 +171,7 @@ def ensure_worktree_not_readonly_main(skill_dir: Path) -> None:
 
 def sync_local_main_from_github() -> dict[str, Any]:
     """
-    Atomically fetches `origin/main` from `https://github.com/Lvmonz/aigc-reverse-forge.git`
+    Atomically fetches `origin/main` from `https://github.com/Lvmonz/skill-evolver.git`
     and fast-forwards/aligns local read-only `MAIN_CHECKOUT` to GitHub's latest `main`.
     Safe under concurrent multi-agent invocation via `fcntl.flock`.
     """
@@ -178,6 +179,8 @@ def sync_local_main_from_github() -> dict[str, Any]:
     with SYNC_LOCK_PATH.open("a+", encoding="utf-8") as lock_f:
         fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
         try:
+            if LEGACY_MAIN_CHECKOUT.exists() and not MAIN_CHECKOUT.exists():
+                raise RuntimeError("检测到旧版受保护主干，请由所有者完成改名迁移后再同步")
             if not MAIN_CHECKOUT.exists() or not (MAIN_CHECKOUT / ".git").exists():
                 if MAIN_CHECKOUT.exists():
                     _set_tree_writable(MAIN_CHECKOUT, True)
@@ -423,7 +426,7 @@ def submit_pull_request(
 ) -> dict[str, Any]:
     """
     Phase 5 Finalization Action (Agent-safe, PR-only):
-    Validates isolated branch, pushes `rsi/*` to GitHub `Lvmonz/aigc-reverse-forge`,
+    Validates isolated branch, pushes `rsi/*` to GitHub `Lvmonz/skill-evolver`,
     and opens/updates a real GitHub Pull Request targeting `main` via `gh pr create`
     (plus a local backup packet in `pull_requests/open/`).
     """
