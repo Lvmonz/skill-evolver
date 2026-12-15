@@ -1,5 +1,7 @@
 # AIGC 专用流程
 
+真实优化先完成[阶段 0 的目标确认与样例校准](alignment/README.md)，再初始化正式实验。
+
 这条路径只在处理视频、配音、音乐或声音工作流时使用。通用 Skill 实验不需要媒体、模型目录、GitHub 或付费服务。脚本入口为 `scripts/multimodal_blind_arena.py`，以下称为 `ARENA`。
 
 ## 交付目标和边界

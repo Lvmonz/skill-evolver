@@ -1,15 +1,22 @@
-# skill-evolver v5
+# skill-evolver v5.1
 
 用留出的任务检验一条修改能否复用。既可以迭代业务 Skill，也可以评估优化器本身，或在同一目标下联合改进多个包。候选只写到独立工作区，原有安装保持不变。
 
 | 目标 | 入口 |
 |---|---|
+| 真实优化前先对齐用户目标与评判口径 | [阶段 0 与记录模板](references/alignment/README.md) |
 | 让 Agent 使用本包 | [SKILL.md](SKILL.md) |
 | 优化一个目标 Skill | [任务与实验计划](references/experiments.md) |
 | 衡量优化器对陌生任务的帮助 | [元技能与 Skill∞ 方法](references/meta.md) |
 | 多个业务包与优化器共同迭代 | [联合实验和送审条件](references/joint.md) |
 | 为其他 Agent 接入执行、提案和独立审核 | [角色协议](references/roles.md) |
 | 视频、声音、音乐的创作与盲评 | [AIGC 流程](references/aigc-workflow.md) |
+
+## 从用户认可的结果开始
+
+先请用户确认什么产物算好，再用公开的对照样例校准评分。若优化一份创作工作流，即使节点全通，也可能因为主角没有完成指定动作而失败。正式选版前核对用户确认的规则和实验计划，标准变化另建实验。见[领域示例](references/alignment/domain.md)。
+
+这是 Agent 执行协议。独立的 `scripts/check_alignment.py` 核对记录和文件摘要，不验证人的身份或代替人工判断。直接调用旧版兼容的 `evoctl` 不会自动弹出确认。以下合成演示不需要真实业务确认。
 
 ## 跑一次联合实验
 
