@@ -1013,6 +1013,10 @@ def run_director_odd_one_out_judge(
     else:
         raise ValueError(f"Unsupported judge_cli: {judge_cli}")
 
+    verdict["judge_panel"] = {
+        "mode": mode,
+        "agy_model": judge_agy_model if mode in ("agy", "cross") else None,
+    }
     if style_brief:
         # Audit what the judges saw. The verdict is written outside both judge rooms.
         verdict["judge_style_brief"] = style_brief
