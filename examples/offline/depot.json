@@ -1,0 +1,102 @@
+{
+  "kind": "task",
+  "grading": "exact",
+  "goal": "Resolve depot codes without activating for unrelated dispatch requests.",
+  "target": 0.6,
+  "budget": 1,
+  "width": 1,
+  "min_gain": 0.1,
+  "max_regression": 0,
+  "adapters": {
+    "execute": "adapter.py",
+    "propose": "adapter.py",
+    "review": "adapter.py",
+    "select": "adapter.py"
+  },
+  "splits": {
+    "train": [
+      {
+        "id": "depot-1a",
+        "input": {
+          "scope": "depot",
+          "key": " north "
+        },
+        "expected": "D01"
+      },
+      {
+        "id": "depot-1b",
+        "input": {
+          "scope": "depot",
+          "key": "SOUTH"
+        },
+        "expected": "D02"
+      },
+      {
+        "id": "depot-1c",
+        "input": {
+          "scope": "tracking",
+          "key": "north"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ],
+    "validation": [
+      {
+        "id": "depot-2a",
+        "input": {
+          "scope": "depot",
+          "key": " east "
+        },
+        "expected": "D03"
+      },
+      {
+        "id": "depot-2b",
+        "input": {
+          "scope": "depot",
+          "key": "WEST"
+        },
+        "expected": "D04"
+      },
+      {
+        "id": "depot-2c",
+        "input": {
+          "scope": "tracking",
+          "key": "east"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ],
+    "test": [
+      {
+        "id": "depot-3a",
+        "input": {
+          "scope": "depot",
+          "key": " central "
+        },
+        "expected": "D05"
+      },
+      {
+        "id": "depot-3b",
+        "input": {
+          "scope": "depot",
+          "key": "STATION"
+        },
+        "expected": "D06"
+      },
+      {
+        "id": "depot-3c",
+        "input": {
+          "scope": "tracking",
+          "key": "central"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ]
+  }
+}

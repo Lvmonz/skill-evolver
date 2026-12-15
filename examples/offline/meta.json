@@ -1,0 +1,41 @@
+{
+  "kind": "meta",
+  "goal": "Increase the mean held-out improvement of independent lookup skills under a common candidate budget.",
+  "budget": 1,
+  "width": 1,
+  "inner_budget": 1,
+  "min_gain": 0.1,
+  "max_regression": 0,
+  "adapters": {
+    "propose": "adapter.py",
+    "review": "adapter.py",
+    "select": "adapter.py"
+  },
+  "splits": {
+    "train": [
+      {
+        "id": "optimize-column",
+        "skill": "skill",
+        "plan": "task.json",
+        "critical": true
+      }
+    ],
+    "validation": [
+      {
+        "id": "optimize-ticket",
+        "skill": "support",
+        "plan": "support.json",
+        "critical": true
+      }
+    ],
+    "test": [
+      {
+        "id": "optimize-stock",
+        "skill": "inventory",
+        "plan": "inventory.json",
+        "critical": true
+      }
+    ]
+  },
+  "target": 0.6
+}

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Multi-Modal Industrial Blind Arena, Pure 0->1 Workflow Gate, Pure Human-Ear Music Turing Engine
-& Dual-Loop Codex Persistent RSI Engine (v4.4 — Unified Video + Music Superset)
+and optional creator sessions. Use evoctl.py for Skill evolution.
 
 Subcommands:
 1. `validate-prompts <genome.json>`:
@@ -16,7 +16,7 @@ Subcommands:
 4. `multi-blind-rank --modality <video|audio|music> --ref <original> --cands <modelA=pathA> ... [--pure-human-ear]`:
    Wide-pool anonymized swap-debiased blind tournament + Successive Halving elimination + pure 0->1 collaboration profiling.
 5. `blind-judge --modality <video|audio|music> --ref <original> --cand <remake> [--pure-human-ear] [--verify-only]`:
-   Swap-debiased Dual Codex 6.3 Blind Judge (`Order 1` & `Order 2`) with long-audio MP3 slimming, process-group timeout retry,
+   Swap-debiased Dual Codex Blind Judge (`Order 1` & `Order 2`) with long-audio MP3 slimming, process-group timeout retry,
    `SPLIT` opposing-vote detection, optional zero-telemetry `--pure-human-ear` mode, and offline cryptographic `--verify-only`.
 6. `odd-one-out-turing --corpus-dir <dir> --cand <candidate> --challenge-id <tag> --out-dir <dir> [--rounds 5] [--real-per-round 2]`:
    Multi-track Corpus `K Real + 1 AI` Consecutive N-Round Pure Human-Ear Turing Detective Arena (zero telemetry / zero spectrogram
@@ -24,18 +24,17 @@ Subcommands:
 7. `validate-skill [--skill-dir <dir>] [--workspace <dir>]`:
    Deterministic Meta-Gate protecting SKILL.md, references/, and scripts/ during Outer-Loop self-evolution.
 8. `meta-skill-evolve --round-id <tag> --workspace <dir> [--skill-dir <dir>]`:
-   Runs/resumes the Persistent Meta-Skill Subagent (`gpt-6.3-astra` Persistent Mode) inside the isolated task worktree.
+   Retired. Use evoctl.py joint-init and run for isolated evaluation.
 9. `creator-step --round-id <tag> --workspace <dir> (--prompt <str> | --prompt-file <file>)`:
-   Runs/resumes the Persistent Creator Subagent (`gpt-6.3-astra` Persistent Mode) with hot-injection of evolved branch Skill deltas.
+   Runs/resumes a creator session for this version, without legacy hot reload.
 10. `skill-vcs <sync-main|bootstrap|submit-pr|list-prs|inspect-pr>`:
-    GitHub main auto-sync, per-task isolated worktree management, and human-only merge PR submission.
+    Local task branches with separate, opt-in GitHub sync and PR submission.
 """
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
 import datetime as dt
-import difflib
 from graphlib import CycleError, TopologicalSorter
 import hashlib
 import json
@@ -65,21 +64,21 @@ except ImportError:
     np = None  # type: ignore
 
 from skill_vcs import (
-    MAIN_CHECKOUT,
+    GITHUB_REPO_SLUG,
+    require_clean_task_branch,
     bootstrap_worktree,
-    commit_worktree_round,
-    ensure_worktree_not_readonly_main,
     inspect_pull_request,
     list_pull_requests,
     resolve_or_bootstrap_worktree,
-    rollback_worktree_dirty,
     submit_pull_request,
     sync_local_main_from_github,
 )
 
-CODEX_BIN = os.environ.get("CODEX_BIN", "/Users/jackchi/.local/bin/codex")
-FFMPEG_BIN = os.environ.get("FFMPEG_BIN", "/opt/homebrew/bin/ffmpeg")
-FFPROBE_BIN = os.environ.get("FFPROBE_BIN", "/opt/homebrew/bin/ffprobe")
+CODEX_BIN = os.environ.get("CODEX_BIN", "codex")
+MODEL = os.environ.get("CODEX_MODEL") or os.environ.get("MODEL")
+EFFORT = os.environ.get("CODEX_EFFORT") or os.environ.get("EFFORT")
+FFMPEG_BIN = os.environ.get("FFMPEG_BIN", "ffmpeg")
+FFPROBE_BIN = os.environ.get("FFPROBE_BIN", "ffprobe")
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 FIXED_MTIME = 1765600000
 
@@ -859,11 +858,15 @@ def build_judge_prompt(modality: str, ext: str, opt_s1: dict[str, Any], opt_s2: 
     )
 
 
+def _model_flags(default_effort: str) -> list[str]:
+    flags = ["-m", MODEL] if MODEL else []
+    return flags + ["-c", "model_reasoning_effort=" + json.dumps(EFFORT or default_effort)]
+
+
 def _isolated_judge_codex_cmd(room_dir: Path, images: list[Path], schema_p: Path, out_json: Path, prompt: str, modality: str) -> list[str]:
     effort = "medium" if modality in ("music", "audio") else "high"
     cmd = [
-        CODEX_BIN, "exec", "-m", "gpt-6.3-astra",
-        "-c", f'model_reasoning_effort="{effort}"',
+        CODEX_BIN, "exec", *_model_flags(effort),
         "--enable", "file_backed_tool_audio",
         "-c", 'approval_policy="never"',
         "--ephemeral", "--skip-git-repo-check", "-s", "read-only",
@@ -958,7 +961,10 @@ def _pair_digest(paths: list[Path], settings: tuple[Any, ...]) -> str:
     digest = hashlib.sha256(json.dumps(settings, sort_keys=True).encode())
     for p in paths:
         with p.open("rb") as f:
-            digest.update(hashlib.file_digest(f, "sha256").digest())
+            file_hash = hashlib.sha256()
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                file_hash.update(chunk)
+            digest.update(file_hash.digest())
     return digest.hexdigest()
 
 
@@ -976,7 +982,7 @@ def run_blind_arena(
 ) -> dict[str, Any]:
     verdict_p = out_dir / "blind_arena_verdict.json"
     order1, order2 = out_dir / "judge_order1_ref_first.json", out_dir / "judge_order2_cand_first.json"
-    settings = (round_id, modality, min_mp3_kbps, pure_human_ear)
+    settings = (round_id, modality, min_mp3_kbps, pure_human_ear, human_ear_pre_veto, MODEL, EFFORT)
     paths = [Path(__file__), ref_path, cand_path, order1, order2]
 
     if (resume or verify_only) and verdict_p.is_file() and all(p.is_file() for p in paths):
@@ -1123,16 +1129,23 @@ def run_multi_blind_tournament(
             "candidate_path": str(cpath),
             "weighted_score": g2["candidate_weighted_score_1_to_5"],
             "overall_gsb": g2["debiased_overall_gsb"],
-            "final_passed": verdict["final_passed"],
+            "final_passed": (
+                verdict["final_passed"] is True
+                and not gate.get("needs_review")
+                and g2["debiased_overall_gsb"] != "SPLIT"
+            ),
             "axis_scores": ax,
             "strongest_axis": max(ax.items(), key=lambda kv: kv[1])[0],
             "detection_tells": verdict["why_candidate_was_detected"],
             "prescriptions": verdict["creator_optimization_prescriptions"],
         })
 
-    results.sort(key=lambda r: (r["final_passed"], r["weighted_score"]), reverse=True)
-    keep_n = max(1, math.ceil(len(results) / 2)) if results else 0
-    kept, halved_out = results[:keep_n], results[keep_n:]
+    # A high score cannot compensate for a failed or disputed blind verdict.
+    results.sort(key=lambda r: r["weighted_score"], reverse=True)
+    eligible = [r for r in results if r["final_passed"]]
+    explorers = [r for r in results if not r["final_passed"]]
+    keep_n = math.ceil(len(eligible) / 2)
+    kept, halved_out = eligible[:keep_n], eligible[keep_n:]
 
     if ledger_path:
         ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {"candidate_pool": []}
@@ -1142,7 +1155,11 @@ def run_multi_blind_tournament(
             ent["status"] = "ACTIVE_CHAMPION" if (len(kept) == 1 and idx == 0) else "ACTIVE_SURVIVOR"
             ent["last_blind_score"] = item["weighted_score"]
             ent["strongest_axis"] = item["strongest_axis"]
-        for item in halved_out + eliminated_hard:
+        for item in explorers:
+            ent = pool_map.setdefault(item["model_code"], {"model_code": item["model_code"]})
+            ent.update(status="EXPLORER_ONLY", last_blind_score=item["weighted_score"],
+                       strongest_axis=item["strongest_axis"])
+        for item in halved_out + eliminated_hard + eliminated_pre:
             ent = pool_map.setdefault(item["model_code"], {"model_code": item["model_code"]})
             ent["status"] = "ELIMINATED_PERMANENTLY"
             ent["eliminated_at"] = round_id
@@ -1158,6 +1175,7 @@ def run_multi_blind_tournament(
         "pre_veto_eliminated": eliminated_pre,
         "hard_veto_eliminated": eliminated_hard,
         "surviving_promoted": kept,
+        "exploration_only": explorers,
         "halving_eliminated": halved_out,
     }
     _save_json(out_dir / "multi_blind_tournament_summary.json", summary)
@@ -1180,7 +1198,14 @@ def run_corpus_odd_one_out_pure_ear_turing(
     Universal Corpus `K Real + 1 AI` Consecutive N-Round Pure Human-Ear Turing Detective Arena.
     Zero acoustic telemetry numbers and zero spectrograms are shown to the Judge.
     """
-    real_files = sorted([p for p in corpus_dir.iterdir() if p.suffix.lower() in (".flac", ".wav", ".mp3", ".m4a")])
+    for name, value in (("rounds", rounds), ("real_per_round", real_per_round), ("timeout_sec", timeout_sec)):
+        if type(value) is not int or value < 1:
+            raise ValueError(f"{name} must be a positive integer")
+    if real_per_round > 25:
+        raise ValueError("real_per_round must leave one of the A-Z slots for the candidate")
+    real_files = sorted({p.resolve() for p in corpus_dir.iterdir() if p.is_file()
+                         and p.suffix.lower() in (".flac", ".wav", ".mp3", ".m4a")
+                         and p.resolve() != cand_path.resolve()})
     if len(real_files) < real_per_round:
         raise RuntimeError(f"Corpus {corpus_dir} contains {len(real_files)} audio tracks, need >= {real_per_round}")
 
@@ -1203,7 +1228,7 @@ def run_corpus_odd_one_out_pure_ear_turing(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     rounds_summary: list[dict[str, Any]] = []
-    streak = 0
+    streak = longest_streak = 0
 
     for idx, reals in enumerate(round_groups, 1):
         work_r = out_dir / f"round_{idx:02d}"
@@ -1258,8 +1283,13 @@ def run_corpus_odd_one_out_pure_ear_turing(
                         proc.wait()
                         continue
                 if rc == 0 and ap_json.exists() and ap_json.stat().st_size > 0:
-                    d = json.loads(ap_json.read_text(encoding="utf-8"))
-                    if all(d.get(f"{sl}_review_complete") is True for sl in slot_labels):
+                    try:
+                        d = json.loads(ap_json.read_text(encoding="utf-8"))
+                    except json.JSONDecodeError:
+                        continue
+                    if (isinstance(d, dict) and set(schema["required"]) <= d.keys()
+                            and d["suspected_ai_impostor"] in slot_labels
+                            and all(d[f"{sl}_review_complete"] is True for sl in slot_labels)):
                         ans_data = d
                         _save_json(work_r / "detective_raw_verdict.json", d)
                         break
@@ -1286,10 +1316,13 @@ def run_corpus_odd_one_out_pure_ear_turing(
         }
         _save_json(work_r / "round_verdict.json", r_verdict)
         rounds_summary.append(r_verdict)
-        if not caught:
+        if caught:
+            streak = 0
+            if fail_fast:
+                break
+        else:
             streak += 1
-        elif fail_fast:
-            break
+            longest_streak = max(longest_streak, streak)
 
     passed = (len(rounds_summary) == rounds and streak == rounds)
     final_rep = {
@@ -1298,8 +1331,10 @@ def run_corpus_odd_one_out_pure_ear_turing(
         "telemetry_shown_to_judge": False,
         "candidate_audio": str(cand_path),
         "turing_streak_passed": passed,
-        "turing_5_streak_passed": passed if rounds == 5 else passed,
+        "turing_5_streak_passed": rounds == 5 and passed,
         "consecutive_rounds_survived": streak,
+        "longest_streak": longest_streak,
+        "total_rounds_survived": sum(r["round_survived"] for r in rounds_summary),
         "total_rounds_run": len(rounds_summary),
         "rounds": rounds_summary,
     }
@@ -1309,11 +1344,12 @@ def run_corpus_odd_one_out_pure_ear_turing(
 
 
 # ==============================================================================
-# 4. CODEX PERSISTENT MODE & OUTER-LOOP META-SKILL HOT-EVOLUTION ENGINE
+# 4. STATIC VALIDATION AND CREATOR SESSIONS
 # ==============================================================================
 
 REQUIRED_SKILL_INVARIANTS = {
-    "SKILL.md": [
+    "SKILL.md": ["evoctl.py", "aigc-workflow.md"],
+    "references/aigc-workflow.md": [
         "canvas_media_upload",
         "topic",
         "Chroma DTW",
@@ -1421,49 +1457,6 @@ def validate_skill_directory(skill_dir: Path, workspace_dir: Path | None = None)
     return errors
 
 
-def _snapshot_skill(skill_dir: Path, dst_dir: Path) -> dict[str, str]:
-    if dst_dir.exists():
-        shutil.rmtree(dst_dir)
-    dst_dir.mkdir(parents=True, exist_ok=True)
-    snapshots: dict[str, str] = {}
-    for rel in [
-        "SKILL.md",
-        "references/rh-multimodal-routing.md",
-        "references/codex-dual-subagent-prompts.md",
-        "references/industrial-prompt-standard.md",
-        "references/skill-git-governance.md",
-        "scripts/multimodal_blind_arena.py",
-        "scripts/skill_vcs.py",
-    ]:
-        sp = skill_dir / rel
-        if sp.exists():
-            dp = dst_dir / rel
-            dp.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(sp, dp)
-            snapshots[rel] = sp.read_text(encoding="utf-8")
-    return snapshots
-
-
-def _restore_skill(backup_dir: Path, skill_dir: Path) -> None:
-    for p in backup_dir.rglob("*"):
-        if p.is_file():
-            rel = p.relative_to(backup_dir)
-            target = skill_dir / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(p, target)
-
-
-def _compute_skill_diff(before_map: dict[str, str], skill_dir: Path) -> str:
-    diffs: list[str] = []
-    for rel, old_txt in before_map.items():
-        cur_p = skill_dir / rel
-        new_txt = cur_p.read_text(encoding="utf-8") if cur_p.exists() else ""
-        if old_txt != new_txt:
-            ud = difflib.unified_diff(old_txt.splitlines(), new_txt.splitlines(), fromfile=f"a/{rel}", tofile=f"b/{rel}", n=0, lineterm="")
-            diffs.append("\n".join(ud))
-    return "\n\n".join(diffs).strip()
-
-
 def _run_persistent_codex(
     role_key: str,
     workspace_dir: Path,
@@ -1471,7 +1464,6 @@ def _run_persistent_codex(
     out_msg_path: Path,
     enable_rhtv: bool = False,
     enable_audio: bool = False,
-    add_dirs: list[Path] | None = None,
 ) -> tuple[str | None, str]:
     sess_file = workspace_dir / "workspace" / "rsi" / "persistent_sessions.json"
     sess_file.parent.mkdir(parents=True, exist_ok=True)
@@ -1479,8 +1471,7 @@ def _run_persistent_codex(
     existing_sid = sessions.get(role_key)
 
     common_cfg = [
-        "-m", "gpt-6.3-astra",
-        "-c", 'model_reasoning_effort="persistent"',
+        *_model_flags("high"),
         "--enable", "multi_agent_v2",
         "-c", "mcp_servers.runninghub.enabled=false",
         "-c", "mcp_servers.Knowledge.enabled=false",
@@ -1488,7 +1479,7 @@ def _run_persistent_codex(
         "-c", "mcp_servers.zentao_delivery.enabled=false",
         "-c", "mcp_servers.gitnexus-hy-space.enabled=false",
         "-c", "mcp_servers.openaiDeveloperDocs.enabled=false",
-        "--dangerously-bypass-approvals-and-sandbox",
+        "-c", 'approval_policy="never"',
         "--skip-git-repo-check",
         "-o", str(out_msg_path),
     ]
@@ -1500,21 +1491,16 @@ def _run_persistent_codex(
         common_cfg += ["-c", "mcp_servers.rhTV.enabled=false"]
 
     out_msg_path.parent.mkdir(parents=True, exist_ok=True)
+    prefix = [CODEX_BIN, "exec", "--sandbox", "workspace-write", "-C", str(workspace_dir)]
     if existing_sid:
-        cmd = [CODEX_BIN, "exec", "resume", *common_cfg, existing_sid, prompt]
+        cmd = [*prefix, "resume", *common_cfg, existing_sid, prompt]
     else:
-        init_flags = ["-C", str(workspace_dir)]
-        for d in (add_dirs or []):
-            init_flags += ["--add-dir", str(d)]
-        cmd = [CODEX_BIN, "exec", *init_flags, *common_cfg, prompt]
+        cmd = [*prefix, *common_cfg, prompt]
 
     proc = subprocess.run(cmd, cwd=str(workspace_dir), capture_output=True, text=True)
     combined_log = (proc.stdout or "") + "\n" + (proc.stderr or "")
     if proc.returncode != 0 and existing_sid:
-        init_flags = ["-C", str(workspace_dir)]
-        for d in (add_dirs or []):
-            init_flags += ["--add-dir", str(d)]
-        cmd = [CODEX_BIN, "exec", *init_flags, *common_cfg, prompt]
+        cmd = [*prefix, *common_cfg, prompt]
         proc = subprocess.run(cmd, cwd=str(workspace_dir), capture_output=True, text=True, check=True)
         combined_log = (proc.stdout or "") + "\n" + (proc.stderr or "")
     elif proc.returncode != 0:
@@ -1530,130 +1516,60 @@ def _run_persistent_codex(
     return sid, last_msg
 
 
-def run_meta_skill_evolution(round_id: str, workspace_dir: Path, skill_dir: Path | None = None) -> dict[str, Any]:
+LEGACY_NOTICE = (
+    "Legacy hot reload is disabled. Use scripts/evoctl.py joint-init and "
+    "scripts/evoctl.py run for isolated evaluation before manual adoption."
+)
+
+
+def run_meta_skill_evolution(
+    round_id: str, workspace_dir: Path, skill_dir: Path | None = None, *, legacy_hot_reload: bool = False,
+) -> dict[str, Any]:
+    # 旧的 Python 调用方也不能凭静态校验直接修改并启用候选。
+    raise ValueError(LEGACY_NOTICE)
+
+
+def run_creator_persistent_step(
+    round_id: str, workspace_dir: Path, user_prompt: str, skill_dir: Path | None = None,
+    *, legacy_hot_reload: bool = False, allow_rhtv: bool = False,
+) -> dict[str, Any]:
+    if legacy_hot_reload:
+        raise ValueError(LEGACY_NOTICE)
+    if not round_id or Path(round_id).name != round_id or round_id in {".", ".."}:
+        raise ValueError("Invalid creator round id")
+    from evo_store import skill_hash
+
     wt_info = resolve_or_bootstrap_worktree(workspace_dir)
     active_wt = Path(wt_info["worktree_path"]).resolve()
-    if skill_dir is not None and skill_dir.resolve() != MAIN_CHECKOUT.resolve() and not (skill_dir.resolve() / ".readonly_main_lock").exists():
-        if (skill_dir.resolve() / ".git").exists():
-            active_wt = skill_dir.resolve()
-    ensure_worktree_not_readonly_main(active_wt)
-
+    if skill_dir is not None and skill_dir.resolve() != active_wt:
+        raise ValueError("Creator must use the active workspace checkout")
+    require_clean_task_branch(active_wt)
+    # 会话只在同一版本复用。既不接续旧热改会话，也不读取历史评语和已删除的补丁。
+    session_key = f"creator_v5_{skill_hash(active_wt)}"
     rsi_dir = workspace_dir / "workspace" / "rsi"
-    backup_dir = rsi_dir / "skill_backups" / round_id
-    before_map = _snapshot_skill(active_wt, backup_dir)
-
-    meta_prompt = (
-        f"你是 `skill-evolver` 的【外环元技能进化架构师（Persistent Meta-Skill Subagent）】。当前刚完成内环轮次 `{round_id}`。\n"
-        f"工作区路径：`{workspace_dir}`；本任务专属隔离 Git Worktree 技能分支路径：`{active_wt}`（分支 `{wt_info['branch_name']}`，严禁修改全局只读 main 目录！）。\n"
-        "请严格执行以下复盘与分支内热进化任务：\n"
-        "1. 审阅本轮工作区产出（`workspace/rsi/model_tournament_ledger.json`、本轮基因组与运行报告、`workspace/blind_eval/` 或 `workspace/turing_eval/` 下的盲听/盲评裁决），对照本 Worktree 中的技能文件。\n"
-        "2. 重点审计本轮是否暴露了【所属细分 AIGC 赛道（整个音乐赛道 / 整个视频赛道 / 整个配音赛道）跨流派普遍成立的通用控制盲区】：\n"
-        "   - 是否有违背『第零铁律（严禁上传原素材照抄 / 严禁用相似度刷分 / 必须 100% 纯内生 0->1 工作流）』的苗头？\n"
-        "   - 音乐任务是否始终坚守『100% 纯人类听觉与跨流派音乐制作人视角（旋律调式、词曲韵律、编曲声部加减法对话、人声气口与换声过渡）』而非滑回工程频谱数字凑指标？\n"
-        "   - 是否发现了跨全赛道通用的 `rhTV` 模型 Schema 规律、歌词栏指令误唱防护、或更优的 0->1 异构协同范式？\n"
-        f"3. 【赛道级泛化硬铁律（Cross-Genre Counterfactual Test）】：写入 `{active_wt}` 并拟进 PR 的任何规则，在把当前任务换成同赛道截然不同的流派/题材（如音乐从国风换成摇滚/R&B/交响配乐；视频从萌宠换成真人悬疑短剧）时必须依然 100% 普适有效！严禁写入当前歌手名、作品名、单曲歌词，亦严禁把仅适用于单一窄流派的乐器/唱法/道具定制词写进全局 Skill（保持各文件 <=260 行，严禁 git push main）！修改后必须运行：\n"
-        f"   `python3 {active_wt / 'scripts/multimodal_blind_arena.py'} validate-skill --skill-dir {active_wt} --workspace {workspace_dir}`\n"
-        "   确认 100% 通过！"
-    )
-
-    out_md = rsi_dir / f"meta_skill_audit_{round_id}.md"
-    sid, summary_txt = _run_persistent_codex(
-        role_key="meta_skill_session_id",
-        workspace_dir=workspace_dir,
-        prompt=meta_prompt,
-        out_msg_path=out_md,
-        enable_rhtv=False,
-        enable_audio=False,
-        add_dirs=[active_wt],
-    )
-
-    val_errors = validate_skill_directory(active_wt, workspace_dir)
-    rolled_back = False
-    commit_info: dict[str, Any] = {"committed": False, "branch": wt_info["branch_name"]}
-    if val_errors:
-        if (active_wt / ".git").exists():
-            rollback_worktree_dirty(active_wt)
-        else:
-            _restore_skill(backup_dir, active_wt)
-        rolled_back = True
-        diff_txt = ""
-    else:
-        diff_txt = _compute_skill_diff(before_map, active_wt)
-        if diff_txt and (active_wt / ".git").exists():
-            first_line = next((ln.strip("#* -") for ln in summary_txt.splitlines() if ln.strip()), f"auto-evolve control rules after {round_id}")
-            commit_info = commit_worktree_round(active_wt, round_id, first_line[:96])
-
-    hot_delta_path = rsi_dir / "hot_reload_skill_delta_latest.md"
-    round_delta_path = rsi_dir / f"hot_reload_skill_delta_{round_id}.md"
-    if diff_txt:
-        preview = diff_txt if len(diff_txt) <= 12000 else "\n".join(ln for ln in diff_txt.splitlines() if ln.startswith("+++ b/"))
-        delta_doc = (
-            f"# 🔥 Hot-Reloaded Skill Evolution Delta (Worktree Branch `{wt_info['branch_name']}` · Commit `{commit_info.get('commit_sha', 'local')[:8]}` after `{round_id}`)\n"
-            f"Meta-Skill Persistent Session `{sid}` updated your isolated task worktree `{active_wt}`. "
-            "Re-read modified Skill/reference files from YOUR task worktree and enforce these upgraded rules immediately:\n\n"
-            f"```diff\n{preview}\n```\n"
-        )
-        hot_delta_path.write_text(delta_doc, encoding="utf-8")
-        round_delta_path.write_text(delta_doc, encoding="utf-8")
-
-    record = {
-        "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "round_id": round_id,
-        "worktree_path": str(active_wt),
-        "branch_name": wt_info["branch_name"],
-        "git_commit": commit_info,
-        "meta_skill_session_id": sid,
-        "skill_modified": bool(diff_txt),
-        "rolled_back_by_meta_gate": rolled_back,
-        "validation_errors": val_errors,
-        "audit_report": str(out_md),
-        "hot_reload_delta": str(round_delta_path) if diff_txt else None,
-        "summary_excerpt": summary_txt[:600],
-    }
-    with (rsi_dir / "skill_evolution_ledger.jsonl").open("a", encoding="utf-8") as lf:
-        lf.write(json.dumps(record, ensure_ascii=False) + "\n")
-    print(json.dumps(record, ensure_ascii=False, indent=2))
-    return record
-
-
-def run_creator_persistent_step(round_id: str, workspace_dir: Path, user_prompt: str, skill_dir: Path | None = None) -> dict[str, Any]:
-    wt_info = resolve_or_bootstrap_worktree(workspace_dir)
-    active_wt = Path(wt_info["worktree_path"]).resolve()
-    rsi_dir = workspace_dir / "workspace" / "rsi"
-    hot_delta_path = rsi_dir / "hot_reload_skill_delta_latest.md"
-    hot_prefix = ""
-    if hot_delta_path.exists():
-        hot_prefix = (
-            "====================================================================\n"
-            "【外环本分支 Meta-Skill 热更新强制生效通知（Isolated Worktree Hot-Reload Active）】\n"
-            f"请一律以本任务专属 `{active_wt}` 内的 SKILL.md、references/ 和 scripts/ 为准（严禁读取全局只读 main 旧副本）：\n\n"
-            f"{hot_delta_path.read_text(encoding='utf-8')}\n"
-            "====================================================================\n\n"
-        )
-
     doctrine_reminder = (
         f"【本任务绑定隔离 Skill Worktree】：`{active_wt}`（分支 `{wt_info['branch_name']}`）。\n"
+        "技能包仅供读取，禁止改动、提交和推送。不要读取历史补丁、盲评原文或揭盲映射。\n"
         "【第零铁律与纯感官创作硬约束】：1) 绝对禁止调用 `canvas_media_upload` 上传任何原参考音频/视频或本地分轨/截帧！"
         "整条 `rhTV` 工作流必须 100% 同画布纯文生 `0->1`，换题仅替换顶层 `topic` 文本；"
         "2) 音乐任务必须 100% 站在人类音乐制作人与听众视角（旋律动机、调性和声色彩、词曲重音与韵律、主副歌声部编配对话与人声气口换声）创作与迭代，严禁堆砌工程频谱分贝参数！\n\n"
     )
-    full_prompt = f"{hot_prefix}{doctrine_reminder}{user_prompt}"
+    full_prompt = f"{doctrine_reminder}{user_prompt}"
     out_md = rsi_dir / f"creator_step_{round_id}.md"
     sid, msg = _run_persistent_codex(
-        role_key="creator_session_id",
+        role_key=session_key,
         workspace_dir=workspace_dir,
         prompt=full_prompt,
         out_msg_path=out_md,
-        enable_rhtv=True,
+        enable_rhtv=allow_rhtv,
         enable_audio=True,
-        add_dirs=[active_wt],
     )
     res = {
         "round_id": round_id,
         "worktree_path": str(active_wt),
         "branch_name": wt_info["branch_name"],
         "creator_session_id": sid,
-        "hot_skill_injected": bool(hot_prefix),
+        "hot_skill_injected": False,
         "output_markdown": str(out_md),
         "summary_excerpt": msg[:600],
     }
@@ -1666,7 +1582,7 @@ def run_creator_persistent_step(round_id: str, workspace_dir: Path, user_prompt:
 # ==============================================================================
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Multi-Modal Industrial Blind Arena, Pure-Ear Music Turing & Persistent RSI Engine v4.4")
+    parser = argparse.ArgumentParser(description="Multi-Modal Blind Arena, Pure-Ear Music Turing and Creator Sessions")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_val = sub.add_parser("validate-prompts", help="Validate genome JSON against Doctrine Zero & Industrial Prompt Standards")
@@ -1698,14 +1614,14 @@ def main() -> None:
     p_multi.add_argument("--min-mp3-kbps", type=int, default=0)
     p_multi.add_argument("--pure-human-ear", action="store_true", help="Strip spectrograms and acoustic telemetry JSON from Judge prompts")
 
-    p_jud = sub.add_parser("blind-judge", help="Run parallel swap-debiased Codex 6.3 blind evaluation")
+    p_jud = sub.add_parser("blind-judge", help="Run parallel swap-debiased Codex blind evaluation")
     p_jud.add_argument("--modality", choices=["video", "audio", "music"], required=True)
     p_jud.add_argument("--ref", type=Path, required=True)
     p_jud.add_argument("--cand", type=Path, required=True)
     p_jud.add_argument("--round-id", default=f"round_{uuid.uuid4().hex[:6]}")
     p_jud.add_argument("--out-dir", type=Path, default=None)
     p_jud.add_argument("--min-mp3-kbps", type=int, default=0)
-    p_jud.add_argument("--pure-human-ear", action="store_true", help="100% pure human-ear listening mode (zero telemetry/spectrogram shown to Judge)")
+    p_jud.add_argument("--pure-human-ear", action="store_true", help="Pure human-ear listening mode (zero telemetry/spectrogram shown to Judge)")
     p_jud.add_argument("--verify-only", action="store_true", help="Offline cryptographic hash verification of existing blind verdict")
 
     p_tur = sub.add_parser("odd-one-out-turing", help="Run K-Real + 1-AI Consecutive N-Round Pure Human-Ear Turing Detective Arena")
@@ -1723,15 +1639,22 @@ def main() -> None:
     p_vsk.add_argument("--skill-dir", type=Path, default=SKILL_ROOT)
     p_vsk.add_argument("--workspace", type=Path, default=None)
 
-    p_meta = sub.add_parser("meta-skill-evolve", help="Run Persistent Meta-Skill Subagent to audit & hot-evolve the Skill")
+    p_meta = sub.add_parser("meta-skill-evolve", help=LEGACY_NOTICE)
     p_meta.add_argument("--round-id", required=True)
     p_meta.add_argument("--workspace", type=Path, default=Path.cwd())
     p_meta.add_argument("--skill-dir", type=Path, default=SKILL_ROOT)
+    p_meta.add_argument("--legacy-hot-reload", action="store_true", help=LEGACY_NOTICE)
 
-    p_cre = sub.add_parser("creator-step", help="Run/resume Persistent Creator Subagent with hot-reloaded Skill delta")
+    p_cre = sub.add_parser("creator-step", help="Run or resume the creator for the current Skill version")
     p_cre.add_argument("--round-id", required=True)
     p_cre.add_argument("--workspace", type=Path, default=Path.cwd())
     p_cre.add_argument("--skill-dir", type=Path, default=None)
+    p_cre.add_argument("--legacy-hot-reload", action="store_true", help=LEGACY_NOTICE)
+    p_cre.add_argument("--allow-rhtv", action="store_true", help="Allow separately authorized rhTV calls")
+    for command in (p_multi, p_jud, p_tur, p_meta, p_cre):
+        command.allow_abbrev = False
+        command.add_argument("--allow-codex", action="store_true",
+                             help="Allow the configured Codex backend to process the supplied inputs")
     g_pr = p_cre.add_mutually_exclusive_group(required=True)
     g_pr.add_argument("--prompt", type=str)
     g_pr.add_argument("--prompt-file", type=Path)
@@ -1740,17 +1663,22 @@ def main() -> None:
     vcs_sub = p_vcs.add_subparsers(dest="vcs_cmd", required=True)
     vcs_sub.add_parser("sync-main", help="Pull latest main branch from GitHub into local read-only main checkout")
 
-    v_boot = vcs_sub.add_parser("bootstrap", help="Phase 0: Sync local main from GitHub, then checkout isolated task worktree branch")
+    v_boot = vcs_sub.add_parser("bootstrap", help="Prepare an isolated local task checkout without contacting GitHub")
     v_boot.add_argument("--workspace", type=Path, default=Path.cwd())
     v_boot.add_argument("--task-slug", default=None)
     v_boot.add_argument("--no-rebase", action="store_true")
 
-    v_pr = vcs_sub.add_parser("submit-pr", aliases=["submit-mr"], help="Phase 5: Push isolated rsi/* branch and submit track-generalized Pull Request")
+    v_pr = vcs_sub.add_parser("submit-pr", aliases=["submit-mr"], help="Verify a candidate on an isolated rsi/* branch and submit it for manual review")
     v_pr.add_argument("--workspace", type=Path, default=Path.cwd())
     v_pr.add_argument("--track", choices=["general", "music", "video", "audio"], default="general", help="AIGC sub-track scope across which this PR must universally generalize")
     v_pr.add_argument("--title", required=True)
     v_pr.add_argument("--rationale", required=True)
-    v_pr.add_argument("--dry-run", action="store_true")
+    v_pr.add_argument("--experiment", type=Path, help="Absolute experiment directory, required for publication")
+    v_pr.allow_abbrev = False
+    publication = v_pr.add_mutually_exclusive_group(required=True)
+    publication.add_argument("--dry-run", action="store_true", help="Local preview of existing commits only")
+    publication.add_argument("--confirm-publish", choices=[GITHUB_REPO_SLUG],
+                             help="Only if the user separately authorized publishing this branch and PR")
 
     v_ls = vcs_sub.add_parser("list-prs", aliases=["list-mrs"], help="List Pull Requests in open/merged/closed queue")
     v_ls.add_argument("--status", choices=["open", "merged", "closed", "pending", "rejected", "all"], default="open")
@@ -1758,7 +1686,23 @@ def main() -> None:
     v_ins = vcs_sub.add_parser("inspect-pr", aliases=["inspect-mr"], help="Inspect full proposal, empirical evidence, and diff of a PR")
     v_ins.add_argument("--pr-id", "--mr-id", dest="pr_id", required=True)
 
+    for command in (v_ls, v_ins):
+        command.add_argument("--online", action="store_true", help="Also query GitHub")
+
     args = parser.parse_args()
+    if args.cmd == "meta-skill-evolve":
+        p_meta.error(LEGACY_NOTICE)
+    if args.cmd == "creator-step" and args.legacy_hot_reload:
+        p_cre.error(LEGACY_NOTICE)
+    if (args.cmd == "skill-vcs" and args.vcs_cmd in ("submit-pr", "submit-mr") and not args.dry_run
+            and (args.experiment is None or not args.experiment.is_absolute())):
+        v_pr.error("Publishing requires --experiment /absolute/path/to/verified-run")
+    if args.cmd == "odd-one-out-turing" and (
+        args.rounds < 1 or not 1 <= args.real_per_round <= 25 or args.timeout_sec < 1
+    ):
+        p_tur.error("--rounds and --timeout-sec must be positive, --real-per-round must be 1 to 25")
+    if hasattr(args, "allow_codex") and not args.allow_codex and not getattr(args, "verify_only", False):
+        parser.error(f"{args.cmd} requires --allow-codex to send inputs to the configured Codex backend")
     if args.cmd == "validate-prompts":
         g = json.loads(args.genome_path.read_text(encoding="utf-8"))
         errs = validate_genome_dict(g)
@@ -1844,14 +1788,11 @@ def main() -> None:
             sys.exit(1)
         print(f"[META-SKILL INTEGRITY GATE PASSED] {args.skill_dir.resolve()}")
 
-    elif args.cmd == "meta-skill-evolve":
-        sd = args.skill_dir.resolve() if args.skill_dir and args.skill_dir != SKILL_ROOT else None
-        run_meta_skill_evolution(args.round_id, args.workspace.resolve(), sd)
-
     elif args.cmd == "creator-step":
         ptxt = args.prompt if args.prompt is not None else args.prompt_file.read_text(encoding="utf-8")
         sd = args.skill_dir.resolve() if args.skill_dir else None
-        run_creator_persistent_step(args.round_id, args.workspace.resolve(), ptxt, sd)
+        run_creator_persistent_step(args.round_id, args.workspace.resolve(), ptxt, sd,
+                                    legacy_hot_reload=args.legacy_hot_reload, allow_rhtv=args.allow_rhtv)
 
     elif args.cmd == "skill-vcs":
         if args.vcs_cmd == "sync-main":
@@ -1859,13 +1800,17 @@ def main() -> None:
         elif args.vcs_cmd == "bootstrap":
             out = bootstrap_worktree(args.workspace.resolve(), task_slug=args.task_slug, sync_rebase=not args.no_rebase)
         elif args.vcs_cmd in ("submit-pr", "submit-mr"):
-            out = submit_pull_request(
-                args.workspace.resolve(), validate_skill_directory, args.title, args.rationale, dry_run=args.dry_run, track_scope=args.track
-            )
+            try:
+                out = submit_pull_request(
+                    args.workspace.resolve(), validate_skill_directory, args.title, args.rationale, dry_run=args.dry_run,
+                    track_scope=args.track, confirm_publish=args.confirm_publish, experiment=args.experiment,
+                )
+            except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
+                raise SystemExit(str(exc)) from None
         elif args.vcs_cmd in ("list-prs", "list-mrs"):
-            out = list_pull_requests(args.status)
+            out = list_pull_requests(args.status, online=args.online)
         elif args.vcs_cmd in ("inspect-pr", "inspect-mr"):
-            out = inspect_pull_request(args.pr_id)
+            out = inspect_pull_request(args.pr_id, online=args.online)
         else:
             raise SystemExit(
                 f"FORBIDDEN OR UNKNOWN skill-vcs subcommand '{args.vcs_cmd}': AI Agents can ONLY submit PRs (`submit-pr`). "

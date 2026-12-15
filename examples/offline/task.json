@@ -1,0 +1,102 @@
+{
+  "kind": "task",
+  "grading": "exact",
+  "goal": "Correct failed column lookups without activating outside the requested scope.",
+  "target": 0.6,
+  "budget": 1,
+  "width": 1,
+  "min_gain": 0.1,
+  "max_regression": 0,
+  "adapters": {
+    "execute": "adapter.py",
+    "propose": "adapter.py",
+    "review": "adapter.py",
+    "select": "adapter.py"
+  },
+  "splits": {
+    "train": [
+      {
+        "id": "column-1a",
+        "input": {
+          "scope": "column",
+          "key": " email "
+        },
+        "expected": "email_address"
+      },
+      {
+        "id": "column-1b",
+        "input": {
+          "scope": "column",
+          "key": "OWNER"
+        },
+        "expected": "owner_id"
+      },
+      {
+        "id": "column-1c",
+        "input": {
+          "scope": "ticket",
+          "key": "email"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ],
+    "validation": [
+      {
+        "id": "column-2a",
+        "input": {
+          "scope": "column",
+          "key": " zip "
+        },
+        "expected": "postal_code"
+      },
+      {
+        "id": "column-2b",
+        "input": {
+          "scope": "column",
+          "key": "COUNTRY"
+        },
+        "expected": "country_code"
+      },
+      {
+        "id": "column-2c",
+        "input": {
+          "scope": "ticket",
+          "key": "zip"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ],
+    "test": [
+      {
+        "id": "column-3a",
+        "input": {
+          "scope": "column",
+          "key": " qty "
+        },
+        "expected": "quantity"
+      },
+      {
+        "id": "column-3b",
+        "input": {
+          "scope": "column",
+          "key": "TAX"
+        },
+        "expected": "tax_amount"
+      },
+      {
+        "id": "column-3c",
+        "input": {
+          "scope": "ticket",
+          "key": "qty"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ]
+  }
+}

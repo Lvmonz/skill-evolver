@@ -1,0 +1,102 @@
+{
+  "kind": "task",
+  "grading": "exact",
+  "goal": "Resolve carrier codes without activating for unrelated dispatch requests.",
+  "target": 0.6,
+  "budget": 1,
+  "width": 1,
+  "min_gain": 0.1,
+  "max_regression": 0,
+  "adapters": {
+    "execute": "adapter.py",
+    "propose": "adapter.py",
+    "review": "adapter.py",
+    "select": "adapter.py"
+  },
+  "splits": {
+    "train": [
+      {
+        "id": "carrier-1a",
+        "input": {
+          "scope": "carrier",
+          "key": " fern "
+        },
+        "expected": "C01"
+      },
+      {
+        "id": "carrier-1b",
+        "input": {
+          "scope": "carrier",
+          "key": "RIVER"
+        },
+        "expected": "C02"
+      },
+      {
+        "id": "carrier-1c",
+        "input": {
+          "scope": "tracking",
+          "key": "fern"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ],
+    "validation": [
+      {
+        "id": "carrier-2a",
+        "input": {
+          "scope": "carrier",
+          "key": " maple "
+        },
+        "expected": "C03"
+      },
+      {
+        "id": "carrier-2b",
+        "input": {
+          "scope": "carrier",
+          "key": "HILLS"
+        },
+        "expected": "C04"
+      },
+      {
+        "id": "carrier-2c",
+        "input": {
+          "scope": "tracking",
+          "key": "maple"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ],
+    "test": [
+      {
+        "id": "carrier-3a",
+        "input": {
+          "scope": "carrier",
+          "key": " reed "
+        },
+        "expected": "C05"
+      },
+      {
+        "id": "carrier-3b",
+        "input": {
+          "scope": "carrier",
+          "key": "DELTA"
+        },
+        "expected": "C06"
+      },
+      {
+        "id": "carrier-3c",
+        "input": {
+          "scope": "tracking",
+          "key": "reed"
+        },
+        "expected": null,
+        "activate": false,
+        "critical": true
+      }
+    ]
+  }
+}

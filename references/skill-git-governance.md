@@ -1,88 +1,18 @@
-# GitHub 云端主干同步、多 Agent 本地 Worktree 自迭代与 Human-Only Merge 三重 Hook 治理协议（v4.3）
+# 本地实验与人工合并
 
-本协议规定了 `skill-evolver` 的标准协同闭环：**权威仓库托管于 GitHub（`Lvmonz/skill-evolver`）→ 所有 Agent 在本地路径发现 Skill → 每次使用前自动先从 GitHub 拉取最新 `main` 更新本地主干 → 切出专属分支 Worktree 自迭代 → 任务结束向 GitHub 提交 Pull Request → 仅人类所有者本人可合入 `main`**。
+## 通用实验
 
----
+`evoctl` 从实际文件建立内容快照。默认复制目录，或选择 `--backend git` 给每个候选创建独立的本地 Git worktree，候选的 Git 元数据放在本次工作区的 `.evo-store`。没有远端，不访问原 Git 索引，不依赖原项目有提交记录。内容哈希比 Git HEAD 更能说明本次评测了哪一版，候选修改留在工作树。不要单独移动工作树或把其中的 .git 当作发布物。
 
-## 一、云端 + 本地物理隔离拓扑
+终测后检查 `result.json`、`selection.json`、所有相关提案、评审记录和新旧包差异。晋级只表示可以送审。发布前核对实际包内容与 `selected_hash`，若有改动、上游已变化或需要整合多包，按新基线重测。分支、推送、PR、合并、安装和上线分别记录。用户未授权外发时留在本地。
 
-```text
-GitHub 云端权威仓库 (origin):
-└── https://github.com/Lvmonz/skill-evolver.git
-    ├── main                            # 受保护权威主干：仅人类所有者本人可在 GitHub 页面或本地终端合入 PR
-    └── rsi/<task_slug>-<date>-<id>     # 各并发 Agent 推送的自进化特性分支与对应 GitHub Pull Requests
+## 旧 AIGC 项目专用命令
 
-本地全局只读发现层 (/Users/jackchi/.local/share/skill-git-hub/):
-├── skill-evolver-main/            # [本地只读 main 检出] (0555/0444 只读锁；origin 直连 GitHub)
-│                                       # ~/.gemini、~/.codex、~/.agents、~/.claude 下的 skills/skill-evolver 软链均指向此处
-│                                       # 每次 Agent 运行 skill-vcs bootstrap 时，自动加锁从 GitHub pull 快进到最新 origin/main！
-├── bin/
-│   ├── verify_human_push.py            # [Git Hook 人类身份核验器] 零环境变量后门！进程祖先链反 Agent + /dev/tty 4 位动态确认码
-│   └── skill_repo_guard.py             # [全局 Agent PreToolUse 硬拦截器] 挂载于 Antigravity / Claude Code / Codex 规则层
-└── pull_requests/                      # 本地 PR 审计归档镜像 (open / merged / closed)
+仅在原项目本机环境使用 `scripts/multimodal_blind_arena.py skill-vcs`。该路径绑定了原有的 GitHub 仓库及本地目录。它的 `bootstrap` 是从本地 main 克隆的任务分支，与通用实验的一候选一工作树不同。先查本地版本，显式请求同步时才运行 `sync-main`。旧任务分支与当前 main 可能分叉，禁止覆盖正在使用的副本。
 
-各业务项目工作区 (<WORKSPACE_ROOT>/):
-└── .skill_worktrees/
-    └── skill-evolver/             # [单任务专属隔离 Worktree] (origin 直连 GitHub，内置 0555 pre-push/pre-commit 钩子)
-                                        # 分支名: rsi/<task_slug>-<date>-<id>；本任务所有自迭代与热加载 100% 在此目录内完成！
-```
-
----
-
-## 二、所有 AI Agent 每次使用的强制三步闭环
-
-### 第一步：每次使用先更新本地 `main` 并开独立分支（Phase 0 · `bootstrap`）
-Agent 虽然在本地 `~/.gemini/config/skills/skill-evolver`（或 `~/.codex/skills/...`）找到本 Skill，但**严禁直接滞留使用旧缓存或直改主干**，每次启动必须运行：
-```bash
-python3 /Users/jackchi/.gemini/config/skills/skill-evolver/scripts/multimodal_blind_arena.py \
-  skill-vcs bootstrap --workspace <WORKSPACE_ROOT> --task-slug <modality>-<topic_slug>
-```
-该命令在底层原子执行两件事：
-1. **更新本地 `main` 分支（`sync-main`）**：通过 `flock` 互斥锁从 `https://github.com/Lvmonz/skill-evolver.git` 执行 `git fetch origin main --tags`，将本地 `skill-evolver-main` 快进对齐至云端最新 `origin/main` 后立即恢复 `0555/0444` 只读锁（确保你在 GitHub 上刚合并的任何 PR 立刻被所有新启动的本地 Agent 继承！）；
-2. **开独立分支 Worktree**：从最新 `origin/main` 检出 `<WORKSPACE_ROOT>/.skill_worktrees/skill-evolver`（分支 `rsi/<slug>-<date>-<id>`），自动写入 `0555` `pre-push` 与 `pre-commit` 钩子。
-
-### 第二步：在独立分支内逐轮自迭代与即时热生效（Phase 3 · `meta-skill-evolve`）
-```bash
-python3 <WORKSPACE_ROOT>/.skill_worktrees/skill-evolver/scripts/multimodal_blind_arena.py \
-  meta-skill-evolve --round-id rsi_G{k} --workspace <WORKSPACE_ROOT>
-```
-仅在本任务 `.skill_worktrees/skill-evolver` 分支内修补通用控制漏洞，通过 `validate-skill` 元门禁后自动 Commit、推送至 GitHub `origin/rsi/*` 分支，并将 Diff 热注入本任务下一轮 `G_{k+1}`。
-
-### 第三步：细分赛道泛化自检并向 GitHub 提交 PR（Phase 5 · `submit-pr`）
-```bash
-python3 <WORKSPACE_ROOT>/.skill_worktrees/skill-evolver/scripts/multimodal_blind_arena.py \
-  skill-vcs submit-pr \
-  --workspace <WORKSPACE_ROOT> \
-  --track <general|music|video|audio> \
-  --title "feat(<track>-rsi): <在整个细分 AIGC 赛道跨流派/跨题材通用的控制升级>" \
-  --rationale "<说明解决的赛道级通用控制盲区、跨流派反事实泛化证明（如音乐优化须对流行/摇滚/爵士/电子/交响/国风均通用）及本场盲测实证>"
-```
-- **赛道级泛化硬门禁（Anti-Customization Gate）**：严禁向 PR 提交仅服务于当前单个任务、单个歌手/IP 或单一窄流派的定制提示词与特判规则（`validate-skill` 会自动扫描工作区 `corpus_manifest.json`、`genome_*.json` 与 `output/` 拦截一切单案名称泄漏）；所有进入 PR 的优化必须在对应细分 AIGC 赛道（如整个 AI 音乐赛道或整个 AI 视频赛道）具备开箱即用的跨题材泛化能力。
-- 自动将 `rsi/*` 分支推送至 GitHub 并调用 `gh pr create --repo Lvmonz/skill-evolver --base main --head rsi/*` 创建/更新真实 **GitHub Pull Request**（同时在本地 `pull_requests/open/` 保存离线提案与实证账本备份）。
-
----
-
-## 三、三重 Hook 物理封死一切 Agent 合并权限（Human-Only Merge）
-
-1. **全局 Agent `PreToolUse` / `execpolicy` Hook**（Antigravity `hooks.json` + Claude Code `settings.json` + Codex `default.rules`）：
-   - 硬拦截任何 Agent 执行 `gh pr merge`、调用 GitHub `/pulls/<N>/merge` 或 `mergePullRequest` API、修改 GitHub 分支保护规则、执行 `aigc-skill-pr merge/close`、执行 `git push ... main`、或直写本地 `skill-evolver-main` 与 Hook 脚本；
-   - 唯独放行只读脚本 `skill-vcs bootstrap` / `skill-vcs sync-main` 从官方 GitHub `origin/main` 单向快进拉取最新主干。
-2. **Git 客户端 `pre-push` & `pre-commit` 硬钩子（`0555` 只读锁定）**：
-   - 凡试图在本地 `main` 提交或向 GitHub `refs/heads/main`、`refs/tags/*` 推送/删分支，强制触发 `verify_human_push.py`（核查 macOS `PPID` 进程树无任何 AI Agent 祖先 + 要求人类在 `/dev/tty` 实时输入 4 位随机挑战码）。
-3. **OS 内核只读文件锁（`chmod 0555/0444`）**：本地 `skill-evolver-main` 常规态全程只读。
-
----
-
-## 四、人类所有者（Jack 本人）如何审核与合并 PR
-
-你可以任选最顺手的一种方式合入 PR（合入后，下一个启动的本地 Agent 会自动 `pull` 到最新 `main`）：
-
-- **方式 A（推荐 · 直接在 GitHub 网页/手机端操作）**：
-  打开 `https://github.com/Lvmonz/skill-evolver/pulls`，查看 Agent 提交的 Diff 与双盲实证报告，点击绿色的 **`Merge pull request`** 即可！
-- **方式 B（在本人系统终端使用专属 CLI `aigc-skill-pr`）**：
-  ```bash
-  aigc-skill-pr list                                        # 查看云端 GitHub 与本地所有待审 PR
-  aigc-skill-pr inspect <PR编号或PR_ID>                     # 查看完整提案与 Diff
-  aigc-skill-pr merge <PR编号或PR_ID> --bump patch          # 本人终端输入 4 位动态确认码合入 GitHub main、自动升版本号打 Tag 并同步本地 main
-  aigc-skill-pr sync                                        # 手动一键将本地 main 同步至 GitHub 最新 main
-  ```
+- `bootstrap --workspace <工作区>` 建立或复用任务分支。分支内的本地提交不代表已推送。若本地 main 没有此新版，克隆到的也将是旧版。
+- 用可信版本的脚本运行 `submit-pr --workspace "$WORKSPACE" --title "$TITLE" --rationale "$WHY" --dry-run`。离线预览只使用本地缓存的主干，`promotion_verified: false` 表示尚未复核实验。预览不会推送，也不会创建 PR。
+- 仅在用户单独授权推送和创建或更新 PR 后，将 `--dry-run` 替换为 `--experiment "$RUN" --confirm-publish Lvmonz/skill-evolver`。`RUN` 是实验目录的绝对路径，与旧项目目录 `WORKSPACE` 分开。先核对仓库可见性、标题、理由、提交内容和提交说明，避免外发敏感信息。别名 `submit-mr` 使用同一门槛。
+- 自动送审只接受干净的 `rsi/*` 分支。脚本从最新 `origin/main` 和待推送提交导出完整文件树，核对字节和执行位，用两棵树复核实验。软链、子模块、归档或评测遗漏文件、改动发布脚本、静态检查失败或无有效实验均会阻断。上游或候选变化后重新评测，旧盲评汇总不能替代复核。
+- 每次只推送一个新增候选提交，首次直接基于最新主干，后续直接基于该远程分支，且必须包含最新主干。这样不会随候选一并推送本地中间版本中已删除的日志。远端已是同一提交时可复核后重试 PR。禁止更新开启自动合并的 PR。独立的人工工程改动走常规代码评审。
+- 保留原有 PreToolUse、Git hooks 和全局主干只读保护。不要修改防护、绕行或向 main 写入。只有人类所有者可在 GitHub 或通过本机 `aigc-skill-pr` 审查合并。这个约束也适用于优化器更新自身的情形。
