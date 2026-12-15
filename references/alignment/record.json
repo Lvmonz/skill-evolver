@@ -1,0 +1,19 @@
+{
+  "objective": "",
+  "primary_metric": "",
+  "secondary_metrics": [],
+  "hard_constraints": [],
+  "acceptance_and_stop": "",
+  "domain_basis": "",
+  "goal_confirmation_ref": "",
+  "rubric_decision": "",
+  "rubric_decision_ref": "",
+  "delegation_scope": "",
+  "unresolved_blockers": [],
+  "files": {
+    "rubric": "rubric.md",
+    "calibration": "calibration.md",
+    "plan": "plan.json",
+    "dependencies": []
+  }
+}

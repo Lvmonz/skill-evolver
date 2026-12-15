@@ -1,5 +1,7 @@
 # 一次可复核的 Skill 实验
 
+真实优化先完成[阶段 0 的目标确认与样例校准](alignment/README.md)，再初始化正式实验。
+
 从包根目录运行。使用 macOS 或 Linux 上的 Python 3.11+，Git 仅供 `--backend git` 使用。先看[演示代码](../examples/offline/adapter.py)。新目录必须放在所有输入 Skill 包之外。
 
 ## 先跑两条离线路径
