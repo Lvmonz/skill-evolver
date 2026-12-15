@@ -3,7 +3,7 @@
 本协议定义了如何基于 **Codex Persistent Mode（`-m gpt-6.3-astra -c 'model_reasoning_effort="persistent"' --enable multi_agent_v2` + `codex exec` / `codex exec resume <session_id>`）** 协同运行三大物理隔离角色：
 1. **持久态创作代理（`Persistent Creator Agent`）**：跨轮次保留模型试错与画布拓扑记忆，执行「全目录可用模型扩筛 → 纯内生 `0→1` 异构多模型协同 → 冠军专属音乐/导演语言与原生旋钮深挖」；
 2. **零记忆双盲评委代理（`Ephemeral Blind Judge Subagents`）**：每轮新建独立只读临时沙箱（`--ephemeral -s read-only`），执行正反双序品质盲评或 **`K 真 + 1 假` 连续 `N` 轮纯人类听觉蒙眼图灵捉鬼**；
-3. **持久态元技能进化代理（`Persistent Meta-Skill Subagent`）**：跨轮次追踪本 Skill 控制效能，每轮结束仅在本任务 `.skill_worktrees/aigc-reverse-forge`（`rsi/*` 分支）内热修补通用规律，收官提 PR 供人类所有者合入。
+3. **持久态元技能进化代理（`Persistent Meta-Skill Subagent`）**：跨轮次追踪本 Skill 控制效能，每轮结束仅在本任务 `.skill_worktrees/skill-evolver`（`rsi/*` 分支）内热修补通用规律，收官提 PR 供人类所有者合入。
 
 ---
 
@@ -12,7 +12,7 @@
 | 维度 | `Persistent Creator Agent`（内环创作） | `Ephemeral Judge Subagents`（内环双盲评委） | `Persistent Meta-Skill Subagent`（外环元进化） |
 | :--- | :--- | :--- | :--- |
 | **会话持久模式** | **Persistent 跨轮恢复**（记录 `creator_session_id`，后续 `codex exec resume`） | **强制每轮零记忆销毁**（`--ephemeral -s read-only`，严禁 `resume`） | **Persistent 跨轮恢复**（记录 `meta_skill_session_id`，跨轮核验补丁实效） |
-| **工作目录与写权限** | `workspace/rsi/` + `rhTV` 个人积分画布 MCP（**严禁改 Skill 目录，严禁 `canvas_media_upload` 上传原素材**） | 独立 `/tmp/` 只读匿名沙箱（音乐纯听觉模式**仅含去元数据等响度匿名音频，零物理报表/零频谱图**） | `workspace/rsi/`（只读审计）+ **本任务专属 Worktree `.skill_worktrees/aigc-reverse-forge`（`rsi/*` 分支）** |
+| **工作目录与写权限** | `workspace/rsi/` + `rhTV` 个人积分画布 MCP（**严禁改 Skill 目录，严禁 `canvas_media_upload` 上传原素材**） | 独立 `/tmp/` 只读匿名沙箱（音乐纯听觉模式**仅含去元数据等响度匿名音频，零物理报表/零频谱图**） | `workspace/rsi/`（只读审计）+ **本任务专属 Worktree `.skill_worktrees/skill-evolver`（`rsi/*` 分支）** |
 | **核心使命** | `0→1` 纯内生生产：广筛全部可用模型 → 异构组队 → 以人类音乐人/导演创作语言精调直至盲测通关 | 不看工程参数报表、不考像素/旋律重合度，**100% 凭真实听觉/视觉审美识别真人大师出品 vs AI 破绽** | 审计本轮暴露的 **通用 Skill 控制盲区**，在本分支热更新 Skill 并置顶注入下一轮 |
 
 ---
@@ -20,7 +20,7 @@
 ## 二、内环创作代理（`Persistent Creator Agent`）标准协议与音乐创作纪律
 
 ```bash
-python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_blind_arena.py creator-step \
+python3 <WORKSPACE_ROOT>/.skill_worktrees/skill-evolver/scripts/multimodal_blind_arena.py creator-step \
   --round-id rsi_G{k} \
   --workspace <WORKSPACE_ROOT> \
   --prompt-file workspace/rsi/G{k}/creator_prompt.md
@@ -64,13 +64,13 @@ python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_
 ## 四、外环元技能复盘与热进化代理（`Persistent Meta-Skill Subagent`）标准协议
 
 ```bash
-python3 <WORKSPACE_ROOT>/.skill_worktrees/aigc-reverse-forge/scripts/multimodal_blind_arena.py meta-skill-evolve \
+python3 <WORKSPACE_ROOT>/.skill_worktrees/skill-evolver/scripts/multimodal_blind_arena.py meta-skill-evolve \
   --round-id rsi_G{k} \
   --workspace <WORKSPACE_ROOT>
 ```
 1. **红线与视角偏移审计**：检查本轮是否违背第零铁律（上传原素材/用相似度刷分），以及**音乐任务是否退回“看频谱数字凑参数”的反音乐倾向**；
 2. **细分 AIGC 赛道级泛化准入铁律（Track-Level Generalization Gate · 反单案/窄流派定制）**：
-   - 任何写入 `.skill_worktrees/aigc-reverse-forge` 并拟提交 PR 的升级，必须在**所属细分 AIGC 赛道（如整个音乐赛道、整个视频赛道或整个配音声景赛道）具备跨流派/跨题材普适性**，必须通过**跨流派反事实替换测试（Cross-Genre Counterfactual Test）**：
+   - 任何写入 `.skill_worktrees/skill-evolver` 并拟提交 PR 的升级，必须在**所属细分 AIGC 赛道（如整个音乐赛道、整个视频赛道或整个配音声景赛道）具备跨流派/跨题材普适性**，必须通过**跨流派反事实替换测试（Cross-Genre Counterfactual Test）**：
      - *例（音乐赛道）*：若将当前任务从“国风女声”换成“欧美放克摇滚”、“交响电影配乐”或“男声 R&B”，该规则是否依然成立？凡仅针对单一歌手、单一曲风或特定乐器（如具体歌手名、具体曲名、特定民乐器组合或特定地区戏腔）的配方，只允许保留在业务项目 `workspace/rsi/` 内，**严禁写入全局 Skill 与 PR**！
      - *例（视频赛道）*：若将当前任务从“竖屏萌宠/户外运动”换成“横屏室内剧情短片”或“产品商业广告”，该规则是否依然成立？严禁将特定动物毛发、特定场地道具等单案名词写入全局 Skill！
 3. **过 `validate-skill` 元门禁热注入下一轮，收官调用 `skill-vcs submit-pr --track <general|music|video|audio>` 提交赛道级通用 GitHub PR**。
